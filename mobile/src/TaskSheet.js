@@ -2,7 +2,7 @@ import React, { useRef, useState } from 'react';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { api } from './useWarehouse';
-import { confirmationPayload, quantityValue, taskNames } from './model.mjs';
+import { confirmationPayload, productLabel, quantityValue, taskNames } from './model.mjs';
 import { Button, color, Message, Route, Sheet, Tag, ui } from './ui';
 
 export default function TaskSheet({ task, close, onComplete, onError }) {
@@ -89,7 +89,7 @@ export default function TaskSheet({ task, close, onComplete, onError }) {
             {task.status === 'pending' ? 'Ожидает' : 'Выполнено'}
           </Tag>
         </View>
-        <Text style={ui.strong}>{task.product_name}</Text>
+        <Text style={ui.strong}>{productLabel(task)}</Text>
         <Route from={task.source_address} to={task.target_address} />
         <Text style={ui.muted}>По плану {task.planned_quantity} шт.</Text>
       </View>

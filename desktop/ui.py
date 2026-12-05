@@ -39,6 +39,13 @@ def rows(widget, records):
             widget.setItem(r, c, item)
 
 
+def product_label(record, catalog=None):
+    sku = record.get("product_sku")
+    if not sku and catalog is not None:
+        sku = catalog.get(record["product_id"], {}).get("sku")
+    return f"{record['product_name']} · {sku}" if sku else record["product_name"]
+
+
 def choices(combo, options, prompt):
     """Keep the current ID across polling, including an unfilled draft."""
     desired = [(prompt, None), *options]
