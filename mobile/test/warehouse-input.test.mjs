@@ -2,9 +2,25 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { createDemoApi } from '../src/demo.mjs';
-import { confirmationPayload, parseAddress, stockSpeech } from '../src/model.mjs';
+import { confirmationPayload, mapGrid, matchingCell, parseAddress, stockSpeech } from '../src/model.mjs';
 
-const seed = JSON.parse(readFileSync(new URL('../src/demo-data.json', import.meta.url), 'utf8'));
+const seed = JSON.parse(readFileSync(new URL('../../backend/seeds/demo.json', import.meta.url), 'utf8'));
+
+test('карта строится по адресам общего демонстрационного склада', async () => {
+  const cells = await createDemoApi(seed).cells();
+  assert.equal(cells.length, 40);
+  const racks = Array.from({ length: 20 }, (_, index) => index + 1);
+  for (const zone of ['A', 'B']) {
+    const grid = mapGrid(cells.filter(cell => cell.zone === zone));
+    assert.deepEqual(grid.rows, [1]);
+    assert.deepEqual(grid.columns, racks);
+    for (const rack of racks) {
+      assert.equal(grid.at(1, rack)?.address, `${zone}-1-${rack}`);
+    }
+  }
+  assert.deepEqual(cells.filter(cell => matchingCell(cell, 'А-1-1')).map(cell => cell.address), ['A-1-1']);
+  assert.equal(cells.filter(cell => matchingCell(cell, 'А-1')).length, 20);
+});
 
 test('распознаёт адрес с цифрами, словами и произнесёнными дефисами', () => {
   for (const phrase of [
@@ -32,6 +48,7 @@ test('контрольный отбор проверяет этикетку, а 
     [address, 'A-1-2'].map(async cell => (await api.cellByAddress(cell)).stocks[0]?.quantity ?? 0),
   );
   const [picking, placement] = await api.tasks();
+  assert.equal(placement.product_sku, 'SKU-0001');
   assert.equal(stockSpeech(await api.cellByAddress(address)), 'Ячейка А, 1, 1 пуста.');
   await assert.rejects(api.cellByAddress('A-99-99'), { code: 'CELL_NOT_FOUND' });
 
@@ -53,4 +70,6 @@ test('контрольный отбор проверяет этикетку, а 
   await api.confirmTask(picking.id, confirmationPayload(picking, 3, code));
   assert.deepEqual(await balances(), [6, 1]);
   assert.equal(stockSpeech(await api.cellByAddress(address)), 'Ячейка А, 1, 1. Вода питьевая, 6 единиц.');
+  assert.equal((await api.cellByAddress(address)).stocks[0].product_sku, 'SKU-0001');
+  assert.equal((await api.operations())[0].product_sku, 'SKU-0001');
 });

@@ -19,6 +19,7 @@ type ProductStock struct {
 type CellStock struct {
 	ProductID   int64  `json:"product_id"`
 	ProductName string `json:"product_name"`
+	ProductSKU  string `json:"product_sku"`
 	Quantity    int64  `json:"quantity"`
 }
 
@@ -58,6 +59,7 @@ type Task struct {
 	Status          TaskStatus `json:"status"`
 	ProductID       int64      `json:"product_id"`
 	ProductName     string     `json:"product_name"`
+	ProductSKU      string     `json:"product_sku"`
 	SourceCellID    *int64     `json:"source_cell_id"`
 	TargetCellID    *int64     `json:"target_cell_id"`
 	SourceAddress   *string    `json:"source_address"`
@@ -93,6 +95,7 @@ type Operation struct {
 	Type          TaskType  `json:"type"`
 	ProductID     int64     `json:"product_id"`
 	ProductName   string    `json:"product_name"`
+	ProductSKU    string    `json:"product_sku"`
 	SourceCellID  *int64    `json:"source_cell_id"`
 	TargetCellID  *int64    `json:"target_cell_id"`
 	SourceAddress *string   `json:"source_address"`

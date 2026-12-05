@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
 
 from api import Api, server_url
 from task_form import TaskForm
-from ui import KINDS, STYLE, label, rows, table
+from ui import KINDS, STYLE, label, product_label, rows, table
 from warehouse_map import WarehouseMap
 
 
@@ -204,7 +204,7 @@ class Window(QMainWindow):
             self.render_detail()
         ops = snapshot["operations"]
         if ops != self.snapshot.get("operations"):
-            records = [(local_time(o["created_at"]), KINDS.get(o["type"], o["type"]), o["product_name"],
+            records = [(local_time(o["created_at"]), KINDS.get(o["type"], o["type"]), product_label(o, self.form.catalog),
                         o["source_address"] or "—", o["target_address"] or "—", f"{o['quantity']} ед.",
                         f"№ {o['task_id']}") for o in ops]
             rows(self.log, records)
@@ -226,7 +226,7 @@ class Window(QMainWindow):
         self.detail_text.setVisible(not stocks)
         self.detail_text.setText("Ячейка пуста" if cell else "Выберите ячейку на карте.")
         self.stock_table.setVisible(bool(stocks))
-        rows(self.stock_table, [(s["product_name"], f"{s['quantity']} ед.") for s in stocks])
+        rows(self.stock_table, [(product_label(s, self.form.catalog), f"{s['quantity']} ед.") for s in stocks])
         height = self.stock_table.horizontalHeader().sizeHint().height() + 2 * self.stock_table.frameWidth()
         height += sum(self.stock_table.rowHeight(i) for i in range(len(stocks)))
         self.stock_table.setFixedHeight(min(130, height + 2))

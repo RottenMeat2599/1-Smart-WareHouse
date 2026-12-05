@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { createDemoApi } from './demo.mjs';
 import { createHttpApi } from './http.mjs';
-import seed from './demo-data.json';
+import seed from '../../backend/seeds/demo.json';
 
 const url = process.env.EXPO_PUBLIC_WMS_API_URL?.trim();
 export const isDemo = !url;

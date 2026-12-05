@@ -1,10 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Text, TextInput, View } from 'react-native';
+import { Platform, Text, TextInput, View } from 'react-native';
 import * as Speech from 'expo-speech';
 import { ExpoSpeechRecognitionModule as recognizer, useSpeechRecognitionEvent } from 'expo-speech-recognition';
-import { parseAddress, stockSpeech } from './model.mjs';
+import { parseAddress, productLabel, stockSpeech } from './model.mjs';
 import { api } from './useWarehouse';
 import { Button, color, Message, Sheet, Tag, ui } from './ui';
+
+// Expo Speech on Android passes this value to Locale.Builder.setLanguage.
+const speechLanguage = Platform.OS === 'android' ? 'ru' : 'ru-RU';
 
 export default function VoiceSheet({ close }) {
   const [query, setQuery] = useState('');
@@ -39,7 +42,7 @@ export default function VoiceSheet({ close }) {
     try {
       await Speech.stop();
       if (active.current && speechId.current === id) {
-        Speech.speak(stockSpeech(resolved), { language: 'ru-RU', onError });
+        Speech.speak(stockSpeech(resolved), { language: speechLanguage, onError });
       }
     } catch {
       onError();
@@ -154,7 +157,7 @@ export default function VoiceSheet({ close }) {
           </View>
           {cell.stocks.length ? cell.stocks.map(stock => (
             <View style={ui.between} key={stock.product_id}>
-              <Text style={[ui.body, ui.flex]}>{stock.product_name}</Text>
+              <Text style={[ui.body, ui.flex]}>{productLabel(stock)}</Text>
               <Text style={ui.strong}>{stock.quantity} шт.</Text>
             </View>
           )) : <Text style={ui.body}>В ячейке нет товаров.</Text>}

@@ -55,9 +55,15 @@ export function quantityValue(text, maximum = integerLimit) {
 export function matchingCell(cell, search) {
   const query = search.trim().toLocaleLowerCase('ru');
   if (!query) return true;
-  const address = parseAddress(query) ?? query;
-  return cell.address.toLowerCase().includes(address.toLowerCase())
-    || cell.stocks.some(stock => stock.product_name.toLocaleLowerCase('ru').includes(query));
+  const address = parseAddress(query);
+  const addressPrefix = query.replace(/^([абв])(?=[\s\d-]|$)/u, (_, zone) => zoneLetters[zone].toLowerCase());
+  const addressMatches = address ? cell.address === address : cell.address.toLowerCase().includes(addressPrefix);
+  return addressMatches || cell.stocks.some(stock =>
+    stock.product_name.toLocaleLowerCase('ru').includes(query) || stock.product_sku?.toLowerCase().includes(query));
+}
+
+export function productLabel({ product_name, product_sku }) {
+  return product_sku ? `${product_name} · ${product_sku}` : product_name;
 }
 
 export function mapGrid(cells) {

@@ -2,7 +2,7 @@ from PySide6.QtCore import Signal
 from PySide6.QtGui import QIntValidator
 from PySide6.QtWidgets import QComboBox, QFrame, QLineEdit, QPushButton, QVBoxLayout
 
-from ui import KINDS, choices, label
+from ui import KINDS, choices, label, product_label
 
 
 class TaskForm(QFrame):
@@ -11,7 +11,7 @@ class TaskForm(QFrame):
     def __init__(self):
         super().__init__(objectName="panel")
         self.cells = {}
-        self.catalog = []
+        self.catalog = {}
         self.selected_cell = None
         self.online = False
         self.busy = False
@@ -58,7 +58,7 @@ class TaskForm(QFrame):
 
     def set_data(self, cells, catalog):
         self.cells = {c["id"]: c for c in cells}
-        self.catalog = catalog
+        self.catalog = {p["id"]: p for p in catalog}
         options = [(c["address"], c["id"]) for c in cells]
         for combo in (self.source, self.target):
             choices(combo, options, "Выберите ячейку")
@@ -82,16 +82,16 @@ class TaskForm(QFrame):
         source_id = self.source.currentData()
         scope = (kind, source_id if kind != "placement" else None)
         if kind == "placement":
-            options = [(f"{p['name']} · {p['sku']}", p["id"]) for p in self.catalog]
+            options = [(f"{p['name']} · {p['sku']}", p["id"]) for p in self.catalog.values()]
         else:
             cell = self.cells.get(source_id, {})
-            options = [(f"{s['product_name']} · {s['quantity']} ед.", s["product_id"])
+            options = [(f"{product_label(s, self.catalog)} · {s['quantity']} ед.", s["product_id"])
                        for s in cell.get("stocks", [])]
             old = self.product.currentData()
             if old is not None and scope == self.product_scope and all(pid != old for _, pid in options):
-                p = next((p for p in self.catalog if p["id"] == old), None)
+                p = self.catalog.get(old)
                 if p:
-                    options.append((f"{p['name']} · остаток исчерпан", old))
+                    options.append((f"{p['name']} · {p['sku']} · остаток исчерпан", old))
         self.product_scope = scope
         choices(self.product, options, "Выберите товар" if options else "Нет доступных товаров")
 

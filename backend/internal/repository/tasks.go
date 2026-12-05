@@ -11,7 +11,7 @@ import (
 )
 
 const taskFields = `
-	SELECT t.id, t.type, t.status, t.product_id, p.name, t.source_cell_id, t.target_cell_id,
+	SELECT t.id, t.type, t.status, t.product_id, p.name, p.sku, t.source_cell_id, t.target_cell_id,
 	       source.address, target.address, t.planned_quantity, t.actual_quantity, t.created_at, t.completed_at
 `
 const taskJoins = `
@@ -23,7 +23,7 @@ const taskSelect = taskFields + " FROM tasks t " + taskJoins
 
 func scanTask(row pgx.Row) (domain.Task, error) {
 	var t domain.Task
-	err := row.Scan(&t.ID, &t.Type, &t.Status, &t.ProductID, &t.ProductName, &t.SourceCellID, &t.TargetCellID,
+	err := row.Scan(&t.ID, &t.Type, &t.Status, &t.ProductID, &t.ProductName, &t.ProductSKU, &t.SourceCellID, &t.TargetCellID,
 		&t.SourceAddress, &t.TargetAddress, &t.PlannedQuantity, &t.ActualQuantity, &t.CreatedAt, &t.CompletedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		err = domain.ErrTaskNotFound
@@ -135,7 +135,7 @@ func (t TaskTx) ApplyConfirmation(ctx context.Context, task *domain.Task, quanti
 
 func (r *Repository) Operations(ctx context.Context, kind domain.TaskType, productID *int64) ([]domain.Operation, error) {
 	rows, err := r.db.Query(ctx, `
-		SELECT o.id, o.task_id, o.type, o.product_id, p.name, o.source_cell_id, o.target_cell_id,
+		SELECT o.id, o.task_id, o.type, o.product_id, p.name, p.sku, o.source_cell_id, o.target_cell_id,
 		       source.address, target.address, o.quantity, o.created_at
 		FROM operations o
 		JOIN products p ON p.id = o.product_id
@@ -149,7 +149,7 @@ func (r *Repository) Operations(ctx context.Context, kind domain.TaskType, produ
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (domain.Operation, error) {
 		var o domain.Operation
-		err := row.Scan(&o.ID, &o.TaskID, &o.Type, &o.ProductID, &o.ProductName, &o.SourceCellID,
+		err := row.Scan(&o.ID, &o.TaskID, &o.Type, &o.ProductID, &o.ProductName, &o.ProductSKU, &o.SourceCellID,
 			&o.TargetCellID, &o.SourceAddress, &o.TargetAddress, &o.Quantity, &o.CreatedAt)
 		o.CreatedAt = o.CreatedAt.UTC()
 		return o, err
