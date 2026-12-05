@@ -13,7 +13,7 @@ docker compose ps
 curl -fsS http://localhost:8080/health
 ```
 
-Compose запускает PostgreSQL и API. При старте API применяет встроенные SQL-миграции и загружает демоданные в пустой склад. При повторном запуске сохраняются текущие остатки, задания и журнал. Данные PostgreSQL хранятся в volume `warehouse-data`. Порт базы доступен внутри сети Compose.
+Compose запускает PostgreSQL и API. API дожидается базы, применяет встроенные SQL-миграции и загружает демоданные в пустой склад. При повторном запуске сохраняются текущие остатки, задания и журнал. Данные PostgreSQL хранятся в volume `warehouse-data`. Порт базы доступен внутри сети Compose.
 
 - Swagger UI — [http://localhost:8080/docs](http://localhost:8080/docs). Интерфейс и ресурсы Swagger поставляются вместе с бинарником.
 - OpenAPI 3.0 — [docs/openapi.yaml](docs/openapi.yaml) или [http://localhost:8080/openapi.yaml](http://localhost:8080/openapi.yaml).
@@ -22,6 +22,22 @@ Compose запускает PostgreSQL и API. При старте API приме
 ### Подключение с другого устройства
 
 Найдите LAN-адрес компьютера с API, например `192.168.1.42`. Подключите устройство к той же сети и откройте `http://192.168.1.42:8080/health`. Если запрос не проходит, проверьте доступность TCP-порта 8080 в брандмауэре компьютера с API. Базовый URL клиента — `http://192.168.1.42:8080/api/v1`. При другом `APP_PORT` подставьте его в адрес.
+
+### Общий склад на Arch Linux
+
+На чистом Arch Linux установите Docker и Compose и включите автозапуск Docker. Команду Compose выполняйте из папки `backend` монорепозитория.
+
+```bash
+sudo pacman -Syu --needed docker docker-compose
+sudo systemctl enable --now docker
+sudo docker compose -p wms-parity-demo up --build -d --wait
+curl -fsS http://127.0.0.1:8080/health
+ip -4 -br addr
+```
+
+Для повторных запусков используйте то же имя проекта `wms-parity-demo`, чтобы Compose подключал тот же том. Docker поднимет API и PostgreSQL после перезагрузки ноутбука, если контейнеры не были явно остановлены. Команда `docker compose down -v` удаляет том вместе с данными.
+
+Закрепите IPv4-адрес ноутбука в роутере, если будете использовать этот адрес в APK. С телефона откройте `http://<IP-ноутбука>:8080/health` и проверьте ответ `{"status":"ok"}`. В десктопе укажите `http://<IP-ноутбука>:8080`. Для Android задайте `EXPO_PUBLIC_WMS_API_URL=http://<IP-ноутбука>:8080/api/v1` в `mobile/.env` перед сборкой. На телефоне должен быть статус «Подключено». Создайте задание на десктопе, подтвердите с телефона и проверьте, что оба клиента показывают один остаток и запись в журнале.
 
 ### Настройки и локальный запуск
 

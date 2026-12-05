@@ -1,6 +1,7 @@
 services:
   db:
     image: postgres:17-alpine
+    restart: unless-stopped
     environment:
       POSTGRES_DB: warehouse
       POSTGRES_USER: warehouse
@@ -15,6 +16,7 @@ services:
 
   api:
     build: .
+    restart: unless-stopped
     environment:
       APP_PORT: ${APP_PORT:-8080}
       DATABASE_URL: ${DATABASE_URL:-postgres://warehouse:warehouse@db:5432/warehouse?sslmode=disable}

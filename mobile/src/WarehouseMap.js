@@ -1,27 +1,17 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import React, { useMemo, useState } from 'react';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { capacityBands, capacityFill, unknownCapacity } from './capacityHeatmap.mjs';
-import { mapGrid, matchingCell } from './model.mjs';
+import { mapRows, matchingCell } from './model.mjs';
 import { Button, color, Tag, ui } from './ui';
 
 export default function WarehouseMap({ items, draft, onCell, onCancel, onVoice }) {
-  const [pickedZone, setPickedZone] = useState('');
   const [search, setSearch] = useState('');
-  const [width, setWidth] = useState(0);
   const [heatmap, setHeatmap] = useState(false);
   const cells = items ?? [];
   const zones = [...new Set(cells.map(cell => cell.zone))].sort();
-  const zone = zones.includes(pickedZone) ? pickedZone : zones[0];
-  const zoneCells = cells.filter(cell => cell.zone === zone);
   const occupied = cells.filter(cell => cell.occupied).length;
   const matches = useMemo(() => new Set(cells.filter(cell => matchingCell(cell, search)).map(cell => cell.id)), [cells, search]);
-  const grid = mapGrid(zoneCells);
-  const availableWidth = Math.max(0, width - 32);
-  const cellWidth = Math.max(62, Math.floor((availableWidth - 28 - 7 * grid.columns.length) / Math.max(1, grid.columns.length)));
-
-  useEffect(() => {
-    if (draft?.sourceZone) setPickedZone(draft.sourceZone);
-  }, [draft?.sourceZone]);
+  const searching = Boolean(search.trim());
 
   return (
     <View style={styles.layout}>
@@ -51,69 +41,20 @@ export default function WarehouseMap({ items, draft, onCell, onCancel, onVoice }
         {!draft && <Button label="Голосом" variant="secondary" onPress={onVoice} />}
       </View>
       {zones.length > 0 && (
-        <View style={styles.zoneBar}>
-          {zones.map(item => (
-            <Pressable
-              key={item}
-              accessibilityRole="button"
-              accessibilityState={{ selected: item === zone }}
-              style={[styles.zone, item === zone && styles.activeZone]}
-              onPress={() => setPickedZone(item)}
-            >
-              <Text style={[styles.zoneText, item === zone && styles.activeZoneText]}>Зона {item}</Text>
-            </Pressable>
-          ))}
+        <View style={styles.mapControls}>
           <Pressable
             accessibilityRole="togglebutton"
             accessibilityState={{ checked: heatmap }}
-            style={[styles.zone, heatmap && styles.activeZone]}
+            style={[styles.mapToggle, heatmap && styles.activeToggle]}
             onPress={() => setHeatmap(current => !current)}
           >
-            <Text style={[styles.zoneText, heatmap && styles.activeZoneText]}>Тепловая карта</Text>
+            <Text style={[styles.toggleText, heatmap && styles.activeToggleText]}>Тепловая карта</Text>
           </Pressable>
-        </View>
-      )}
-      {zone && (
-        <View style={styles.map} onLayout={event => setWidth(event.nativeEvent.layout.width)}>
-          <View style={ui.between}>
-            <Text accessibilityRole="header" style={ui.section}>Зона {zone}</Text>
-            <Tag tone="gray">{zoneCells.length} яч.</Tag>
-          </View>
-          <ScrollView horizontal showsHorizontalScrollIndicator keyboardShouldPersistTaps="handled">
-            <View style={styles.grid}>
-              <View style={styles.gridLine}>
-                <View style={styles.axis} />
-                {grid.columns.map(column => (
-                  <Text key={column} style={[styles.axisText, { width: cellWidth }]}>{column}</Text>
-                ))}
-              </View>
-              {grid.rows.map(row => (
-                <View key={row} style={styles.gridLine}>
-                  <Text style={[styles.axisText, styles.axis]}>{row}</Text>
-                  {grid.columns.map(column => {
-                    const cell = grid.at(row, column);
-                    return cell ? (
-                      <CellTile
-                        key={column}
-                        cell={cell}
-                        width={cellWidth}
-                        source={draft?.sourceId === cell.id}
-                        dim={!!search.trim() && !matches.has(cell.id)}
-                        heatmap={heatmap}
-                        onPress={() => onCell(cell)}
-                      />
-                    ) : <View key={column} style={{ width: cellWidth }} />;
-                  })}
-                </View>
-              ))}
-            </View>
-          </ScrollView>
-          {search.trim() && (
-            <Text style={ui.muted}>Совпадений в этой зоне: {zoneCells.filter(cell => matches.has(cell.id)).length}. На складе: {matches.size}.</Text>
+          {searching && (
+            <Text style={[ui.muted, ui.flex]}>На складе: {matches.size}</Text>
           )}
         </View>
       )}
-      {isEmpty(items) && <View style={ui.panel}><Text style={ui.body}>На складе пока нет ячеек.</Text></View>}
       {zones.length > 0 && (
         <View style={styles.legend}>
           {heatmap ? [...capacityBands, unknownCapacity].map(band => (
@@ -127,11 +68,41 @@ export default function WarehouseMap({ items, draft, onCell, onCancel, onVoice }
           {!!draft && <LegendItem source label="Исходная" />}
         </View>
       )}
+      {zones.map(zone => {
+        const zoneCells = cells.filter(cell => cell.zone === zone);
+        const rows = mapRows(zoneCells);
+        return (
+          <View key={zone} style={styles.map}>
+            <View style={ui.between}>
+              <Text accessibilityRole="header" style={ui.section}>Зона {zone}</Text>
+              <Tag tone="gray">{zoneCells.length} яч.</Tag>
+            </View>
+            <View style={styles.grid}>
+              {rows.map(row => (
+                <View key={row[0].id} style={styles.gridLine}>
+                  {row.map((cell, column) => cell ? (
+                    <CellTile
+                      key={cell.id}
+                      cell={cell}
+                      source={draft?.sourceId === cell.id}
+                      dim={searching && !matches.has(cell.id)}
+                      heatmap={heatmap}
+                      onPress={() => onCell(cell)}
+                    />
+                  ) : <View key={`empty-${column}`} style={[styles.tile, styles.emptySlot]} />)}
+                </View>
+              ))}
+            </View>
+            {searching && (
+              <Text style={ui.muted}>Совпадений в зоне: {zoneCells.filter(cell => matches.has(cell.id)).length}</Text>
+            )}
+          </View>
+        );
+      })}
+      {items?.length === 0 && <View style={ui.panel}><Text style={ui.body}>На складе пока нет ячеек.</Text></View>}
     </View>
   );
 }
-
-const isEmpty = items => items && items.length === 0;
 
 function Metric({ value, label, tint }) {
   return (
@@ -142,7 +113,7 @@ function Metric({ value, label, tint }) {
   );
 }
 
-function CellTile({ cell, width, source, dim, heatmap, onPress }) {
+function CellTile({ cell, source, dim, heatmap, onPress }) {
   const amount = cell.stocks.reduce((total, stock) => total + stock.quantity, 0);
   const status = source ? 'Источник' : cell.occupied ? `${amount} шт.` : 'Пусто';
   const fill = heatmap && capacityFill(amount, cell.capacity);
@@ -155,13 +126,13 @@ function CellTile({ cell, width, source, dim, heatmap, onPress }) {
       disabled={source}
       onPress={onPress}
       style={({ pressed }) => [
-        styles.tile, { width }, cell.occupied && styles.occupied, source && styles.source,
+        styles.tile, cell.occupied && styles.occupied, source && styles.source,
         fill && !source && { backgroundColor: fill.color, borderColor: color.line },
         (dim || pressed) && styles.dim,
       ]}
     >
-      <Text style={styles.address} numberOfLines={1}>{cell.address}</Text>
-      <Text style={styles.cellStatus}>{fill && !source ? fill.label : status}</Text>
+      <Text style={styles.address} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>{cell.address}</Text>
+      <Text style={styles.cellStatus} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>{fill && !source ? fill.label : status}</Text>
     </Pressable>
   );
 }
@@ -185,25 +156,24 @@ const styles = StyleSheet.create({
   metricTint: { backgroundColor: color.mint, borderColor: '#CADFC1' },
   metricNumber: { color: color.ink, fontSize: 25, fontWeight: '800', letterSpacing: -0.5 },
   metricLabel: { color: color.muted, fontSize: 13, fontWeight: '600' },
-  zoneBar: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  zone: { backgroundColor: color.white, borderRadius: 24, paddingHorizontal: 16, minHeight: 42, justifyContent: 'center', borderWidth: 1, borderColor: color.line },
-  activeZone: { backgroundColor: color.forest, borderColor: color.forest },
-  zoneText: { color: color.ink, fontWeight: '700', fontSize: 14 },
-  activeZoneText: { color: color.white },
-  map: { ...ui.panel, padding: 15 },
-  grid: { gap: 7 },
-  gridLine: { flexDirection: 'row', alignItems: 'center', gap: 7 },
-  axis: { width: 21 },
-  axisText: { textAlign: 'center', color: color.muted, fontWeight: '700', fontSize: 12 },
+  mapControls: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  mapToggle: { backgroundColor: color.white, borderRadius: 24, paddingHorizontal: 16, minHeight: 42, justifyContent: 'center', borderWidth: 1, borderColor: color.line },
+  activeToggle: { backgroundColor: color.forest, borderColor: color.forest },
+  toggleText: { color: color.ink, fontWeight: '700', fontSize: 14 },
+  activeToggleText: { color: color.white },
+  map: { ...ui.panel, padding: 10 },
+  grid: { gap: 6 },
+  gridLine: { flexDirection: 'row', gap: 5 },
   tile: {
-    minHeight: 65, justifyContent: 'center', alignItems: 'center', borderRadius: 9,
-    borderWidth: 1, borderColor: color.line, backgroundColor: color.page, gap: 3, paddingHorizontal: 3,
+    flex: 1, minWidth: 0, minHeight: 58, justifyContent: 'center', alignItems: 'center', borderRadius: 9,
+    borderWidth: 1, borderColor: color.line, backgroundColor: color.page, gap: 3, paddingHorizontal: 2,
   },
   occupied: { backgroundColor: color.mint, borderColor: '#C4DBBA' },
+  emptySlot: { opacity: 0 },
   source: { backgroundColor: color.accent, borderColor: color.green },
   dim: { opacity: 0.43 },
-  address: { color: color.ink, fontSize: 14, fontWeight: '800' },
-  cellStatus: { color: color.muted, fontSize: 12, fontWeight: '600' },
+  address: { color: color.ink, fontSize: 12, fontWeight: '800' },
+  cellStatus: { color: color.muted, fontSize: 11, fontWeight: '600' },
   legend: { flexDirection: 'row', flexWrap: 'wrap', gap: 18, paddingHorizontal: 3 },
   legendBox: { width: 15, height: 15, borderRadius: 4, backgroundColor: color.page, borderWidth: 1, borderColor: '#B9C9BE' },
   target: { backgroundColor: color.mint, borderRadius: 14, gap: 8, padding: 14, borderWidth: 1, borderColor: '#C4DBBA' },
