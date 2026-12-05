@@ -14,7 +14,11 @@ test('карта показывает обе зоны по четыре ряда
     const rows = mapRows(cells.filter(cell => cell.zone === zone).reverse());
     assert.deepEqual(rows.map(row => row.length), [5, 5, 5, 5]);
     assert.deepEqual(rows.flat().map(cell => cell.address), racks.map(rack => `${zone}-1-${rack}`));
-    assert.ok(rows.flat().every(cell => cell.row === 1));
+    for (const [rowIndex, row] of rows.entries()) {
+      for (const [columnIndex, cell] of row.entries()) {
+        assert.deepEqual([cell.row, cell.column], [rowIndex + 1, columnIndex + 1]);
+      }
+    }
   }
   assert.deepEqual(cells.filter(cell => matchingCell(cell, 'А-1-1')).map(cell => cell.address), ['A-1-1']);
   assert.equal(cells.filter(cell => matchingCell(cell, 'А-1')).length, 20);
