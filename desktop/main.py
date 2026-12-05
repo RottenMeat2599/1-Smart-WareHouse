@@ -12,13 +12,10 @@ from PySide6.QtWidgets import (
 )
 
 from api import Api, server_url
+from operation_journal import status_icon, update_journal
 from task_form import TaskForm
-from ui import KINDS, STYLE, label, product_label, rows, table
+from ui import STYLE, label, product_label, rows, table
 from warehouse_map import WarehouseMap
-
-
-def local_time(stamp):
-    return datetime.fromisoformat(stamp.replace("Z", "+00:00")).astimezone().strftime("%d.%m.%Y %H:%M:%S")
 
 
 class Window(QMainWindow):
@@ -105,7 +102,8 @@ class Window(QMainWindow):
         log_layout.addWidget(label("Журнал операций", "heading"))
         self.log_caption = label("Ожидание данных…", "muted")
         log_layout.addWidget(self.log_caption)
-        self.log = table(["Время, местное", "Операция", "Товар", "Откуда", "Куда", "Количество", "Задание"], 2)
+        self.log = table(["Время, местное", "Операция", "Товар", "Откуда", "Куда", "Количество", "Задание", "Статус"], 2)
+        self.log_icons = {False: status_icon("#d5a31b"), True: status_icon("#268053")}
         log_layout.addWidget(self.log)
         self.tabs.addTab(log_page, "Журнал операций")
 
@@ -120,7 +118,6 @@ class Window(QMainWindow):
         content.addLayout(footer)
 
         self.map.cell_selected.connect(self.select_cell)
-        self.map.placement_requested.connect(self.start_placement)
         self.form.kind.currentIndexChanged.connect(self.render_detail)
         self.form.send_requested.connect(self.create_task)
         self.timer = QTimer(self)
@@ -163,7 +160,7 @@ class Window(QMainWindow):
         self.reading = True
         generation = self.generation
         snapshot, errors = {}, []
-        routes = ("cells", "products", "operations")
+        routes = ("cells", "products", "operations", "tasks")
 
         def received(route, data, error, status):
             if generation != self.generation:
@@ -202,14 +199,9 @@ class Window(QMainWindow):
             self.form.set_data(cells, products)
             self.form.selected_cell = self.map.selected
             self.render_detail()
-        ops = snapshot["operations"]
-        if ops != self.snapshot.get("operations"):
-            records = [(local_time(o["created_at"]), KINDS.get(o["type"], o["type"]), product_label(o, self.form.catalog),
-                        o["source_address"] or "—", o["target_address"] or "—", f"{o['quantity']} ед.",
-                        f"№ {o['task_id']}") for o in ops]
-            rows(self.log, records)
-            self.log_caption.setText(f"Подтверждённых операций: {len(ops)}   ·   Сначала новые"
-                                     if ops else "Подтверждённых операций пока нет.")
+        if any(snapshot[key] != self.snapshot.get(key) for key in ("tasks", "operations", "products")):
+            update_journal(self.log, self.log_caption, self.log_icons, snapshot["tasks"], snapshot["operations"],
+                           self.form.catalog)
         self.snapshot = snapshot
 
     def select_cell(self, cid):
@@ -234,13 +226,6 @@ class Window(QMainWindow):
         self.use_btn.setText("Подставить в поле «Куда»" if self.form.kind.currentData() == "placement"
                              else "Подставить в поле «Откуда»")
 
-    def start_placement(self, pid):
-        if self.sending:
-            return
-        self.form.kind.setCurrentIndex(self.form.kind.findData("placement"))
-        self.form.product.setCurrentIndex(self.form.product.findData(pid))
-        self.form.qty.setFocus()
-
     def create_task(self, payload):
         if self.sending or not self.online:
             return
@@ -258,8 +243,8 @@ class Window(QMainWindow):
             if data and "id" in data and "status" in data:
                 name = {"pending": "ожидает выполнения", "completed": "выполнено"}.get(data["status"], data["status"])
                 self.form.message(f"Задание № {data['id']} создано. Статус при создании: {name}.", success=True)
-                # Clear quantity so a second click cannot submit the same task.
                 self.form.qty.clear()
+                self.refresh()
             elif 400 <= status < 500:
                 self.form.message(error)
             else:
