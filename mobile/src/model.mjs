@@ -66,11 +66,11 @@ export function productLabel({ product_name, product_sku }) {
   return product_sku ? `${product_name} · ${product_sku}` : product_name;
 }
 
-export function mapGrid(cells) {
-  const rows = [...new Set(cells.map(cell => cell.row))].sort((a, b) => a - b);
-  const columns = [...new Set(cells.map(cell => cell.column))].sort((a, b) => a - b);
-  const coordinates = new Map(cells.map(cell => [`${cell.row}:${cell.column}`, cell]));
-  return { columns, rows, at: (row, column) => coordinates.get(`${row}:${column}`) };
+export function mapRows(cells) {
+  const columns = 5;
+  const ordered = [...cells].sort((a, b) => a.row - b.row || a.column - b.column || a.id - b.id);
+  return Array.from({ length: Math.ceil(ordered.length / columns) }, (_, row) =>
+    Array.from({ length: columns }, (_, column) => ordered[row * columns + column] ?? null));
 }
 
 export function movementPayload(draft, amount) {

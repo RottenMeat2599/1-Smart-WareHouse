@@ -2,24 +2,37 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { createDemoApi } from '../src/demo.mjs';
-import { confirmationPayload, mapGrid, matchingCell, parseAddress, stockSpeech } from '../src/model.mjs';
+import { confirmationPayload, mapRows, matchingCell, parseAddress, stockSpeech } from '../src/model.mjs';
 
 const seed = JSON.parse(readFileSync(new URL('../../backend/seeds/demo.json', import.meta.url), 'utf8'));
 
-test('карта строится по адресам общего демонстрационного склада', async () => {
+test('карта показывает обе зоны по четыре ряда из пяти ячеек с исходными адресами', async () => {
   const cells = await createDemoApi(seed).cells();
   assert.equal(cells.length, 40);
   const racks = Array.from({ length: 20 }, (_, index) => index + 1);
   for (const zone of ['A', 'B']) {
-    const grid = mapGrid(cells.filter(cell => cell.zone === zone));
-    assert.deepEqual(grid.rows, [1]);
-    assert.deepEqual(grid.columns, racks);
-    for (const rack of racks) {
-      assert.equal(grid.at(1, rack)?.address, `${zone}-1-${rack}`);
-    }
+    const rows = mapRows(cells.filter(cell => cell.zone === zone).reverse());
+    assert.deepEqual(rows.map(row => row.length), [5, 5, 5, 5]);
+    assert.deepEqual(rows.flat().map(cell => cell.address), racks.map(rack => `${zone}-1-${rack}`));
+    assert.ok(rows.flat().every(cell => cell.row === 1));
   }
   assert.deepEqual(cells.filter(cell => matchingCell(cell, 'А-1-1')).map(cell => cell.address), ['A-1-1']);
   assert.equal(cells.filter(cell => matchingCell(cell, 'А-1')).length, 20);
+});
+
+test('карта сохраняет порядок адресов и ширину ячеек в неполном ряду', () => {
+  const cells = [
+    { id: 8, row: 2, column: 3 },
+    { id: 5, row: 1, column: 11 },
+    { id: 3, row: 1, column: 3 },
+    { id: 6, row: 2, column: 1 },
+    { id: 1, row: 1, column: 1 },
+    { id: 4, row: 1, column: 10 },
+  ];
+  assert.deepEqual(mapRows(cells).map(row => row.map(cell => cell?.id ?? null)), [
+    [1, 3, 4, 5, 6],
+    [8, null, null, null, null],
+  ]);
 });
 
 test('распознаёт адрес с цифрами, словами и произнесёнными дефисами', () => {

@@ -33,6 +33,7 @@ function WarehouseApp() {
   const cells = values.cells?.items ?? [];
   const openCell = sheet?.kind === 'cell' && cells.find(cell => cell.id === sheet.cellId);
   const request = useRef(0);
+  const pageScroll = useRef(null);
 
   function navigate(screen) {
     request.current += 1;
@@ -55,10 +56,11 @@ function WarehouseApp() {
 
   function chooseDestination(cell, stock) {
     setDraft({
-      sourceId: cell.id, sourceZone: cell.zone, sourceAddress: cell.address,
+      sourceId: cell.id, sourceAddress: cell.address,
       productId: stock.product_id, productName: productLabel(stock),
     });
     setSheet(null);
+    pageScroll.current?.scrollTo({ y: 0, animated: true });
   }
 
   function movementCreated(task) {
@@ -122,6 +124,7 @@ function WarehouseApp() {
         </View>
       </View>
       <ScrollView
+        ref={pageScroll}
         style={styles.scroll}
         contentContainerStyle={styles.scrollBody}
         keyboardShouldPersistTaps="handled"
