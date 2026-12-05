@@ -20,7 +20,7 @@ export function parseAddress(transcript) {
     .replace(/[-‐‑‒–—−.,:;!?]+/gu, ' ')
     .replace(/([a-zа-яё])(?=\d)/gu, '$1 ')
     .replace(/(\d)(?=[a-zа-яё])/gu, '$1 ')
-    .trim().split(/\s+/u);
+    .trim().split(/\s+/u).filter(word => word !== 'дефис' && word !== 'тире');
   const address = [];
   let spokenTens = false;
   for (const word of words) {
@@ -86,6 +86,14 @@ export function confirmationPayload(task, amount, code) {
   };
 }
 
-export const stockSpeech = cell => cell.stocks.length
-  ? `Ячейка ${cell.address}. ${cell.stocks.map(stock => `${stock.product_name}, количество ${stock.quantity}`).join('. ')}.`
-  : `Ячейка ${cell.address} пуста.`;
+export function stockSpeech(cell) {
+  const [zone, ...coordinates] = cell.address.split('-');
+  const spokenZone = { A: 'А', B: 'Б' }[zone] ?? zone;
+  const address = [spokenZone, ...coordinates].join(', ');
+  if (!cell.stocks.length) return `Ячейка ${address} пуста.`;
+
+  const plural = new Intl.PluralRules('ru-RU');
+  const units = { one: 'единица', few: 'единицы', many: 'единиц', other: 'единицы' };
+  const stocks = cell.stocks.map(({ product_name, quantity }) => `${product_name}, ${quantity} ${units[plural.select(quantity)]}`);
+  return `Ячейка ${address}. ${stocks.join('. ')}.`;
+}
