@@ -1,9 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { CameraView, useCameraPermissions } from 'expo-camera';
+import * as Speech from 'expo-speech';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { api } from './useWarehouse';
 import { checkLocationQr } from './locationQr.mjs';
 import { confirmationPayload, productLabel, quantityValue, taskNames } from './model.mjs';
+import { russianSpeechLanguage } from './russianSpeech';
 import { Button, color, Message, Route, Sheet, Tag, ui } from './ui';
 
 const productBarcodeTypes = ['ean13', 'qr', 'code128'];
@@ -14,12 +16,14 @@ export default function TaskSheet({ task, close, onComplete, onError }) {
   const [code, setCode] = useState('');
   const [verified, setVerified] = useState(null);
   const [addressChecks, setAddressChecks] = useState({});
+  const [qrFeedback, setQrFeedback] = useState(null);
   const [scanning, setScanning] = useState(null);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [checkStatus, setCheckStatus] = useState(false);
   const locked = useRef(false);
   const scannerSession = useRef(null);
+  const qrSpeechRequest = useRef(0);
   const isPicking = task.type === 'picking';
   const amount = quantityValue(quantity, task.planned_quantity);
   const locations = [
@@ -29,7 +33,35 @@ export default function TaskSheet({ task, close, onComplete, onError }) {
   const addressesChecked = locations.length > 0 && locations.every(({ role, address }) => addressChecks[role]?.address === address);
   const canConfirm = !scanning && addressesChecked && amount && (!isPicking || verified?.code === code.trim());
 
-  useEffect(() => () => { scannerSession.current = null; }, []);
+  useEffect(() => () => {
+    scannerSession.current = null;
+    qrSpeechRequest.current += 1;
+    Speech.stop().catch(() => {});
+  }, []);
+
+  function clearQrFeedback() {
+    qrSpeechRequest.current += 1;
+    setQrFeedback(null);
+    Speech.stop().catch(() => {});
+  }
+
+  async function sayQrResult(role, result) {
+    const request = ++qrSpeechRequest.current;
+    setQrFeedback({ role, error: result.error, speechFailed: false });
+    const onError = () => {
+      if (qrSpeechRequest.current === request) {
+        setQrFeedback({ role, error: result.error, speechFailed: true });
+      }
+    };
+    try {
+      await Speech.stop();
+      if (qrSpeechRequest.current === request) {
+        Speech.speak(result.speech, { language: russianSpeechLanguage, onError });
+      }
+    } catch {
+      onError();
+    }
+  }
 
   function toggleScanner(role) {
     if (locked.current || checkStatus) return;
@@ -42,6 +74,7 @@ export default function TaskSheet({ task, close, onComplete, onError }) {
     scannerSession.current = session;
     setScanning(session);
     setError('');
+    clearQrFeedback();
     if (role === 'product') setVerified(null);
     else setAddressChecks(previous => ({ ...previous, [role]: null }));
   }
@@ -56,17 +89,17 @@ export default function TaskSheet({ task, close, onComplete, onError }) {
     }
 
     const { role, address } = locations.find(location => location.role === session.role);
-    const failure = checkLocationQr(value, address);
-    if (failure) {
-      setError(failure);
-      return;
+    const result = checkLocationQr(value, address);
+    if (!result.error) {
+      setAddressChecks(previous => ({ ...previous, [role]: { address, method: 'qr' } }));
     }
-    setAddressChecks(previous => ({ ...previous, [role]: { address, method: 'qr' } }));
+    sayQrResult(role, result);
   }
 
   function toggleManualCheck(role, address) {
     if (scannerSession.current || locked.current || checkStatus) return;
     setError('');
+    clearQrFeedback();
     setAddressChecks(previous => ({
       ...previous,
       [role]: previous[role]?.address === address ? null : { address, method: 'manual' },
@@ -214,6 +247,10 @@ export default function TaskSheet({ task, close, onComplete, onError }) {
                       fallback="Можно сверить адрес вручную."
                       onScan={value => handleScan(scanning, value)}
                     />
+                  )}
+                  {qrFeedback?.role === role && <Message error>{qrFeedback.error}</Message>}
+                  {qrFeedback?.role === role && qrFeedback.speechFailed && (
+                    <Text style={ui.muted}>Озвучивание недоступно. Проверьте русский голос в настройках устройства.</Text>
                   )}
                   {!qrChecked && (
                     <Pressable

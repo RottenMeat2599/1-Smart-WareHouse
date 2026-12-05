@@ -1,14 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Platform, Text, TextInput, View } from 'react-native';
+import { Text, TextInput, View } from 'react-native';
 import * as Speech from 'expo-speech';
 import { ExpoSpeechRecognitionModule as recognizer, useSpeechRecognitionEvent } from 'expo-speech-recognition';
 import { productLabel } from './model.mjs';
+import { russianSpeechLanguage } from './russianSpeech';
 import { api } from './useWarehouse';
 import { Button, color, Message, Sheet, Tag, ui } from './ui';
 import { parseVoiceCommand, resolveVoiceCommand } from './voiceCommands.mjs';
-
-// Expo Speech on Android passes this value to Locale.Builder.setLanguage.
-const speechLanguage = Platform.OS === 'android' ? 'ru' : 'ru-RU';
 
 export default function VoiceSheet({ close }) {
   const [query, setQuery] = useState('');
@@ -43,7 +41,7 @@ export default function VoiceSheet({ close }) {
     try {
       await Speech.stop();
       if (active.current && speechId.current === id) {
-        Speech.speak(text, { language: speechLanguage, onError });
+        Speech.speak(text, { language: russianSpeechLanguage, onError });
       }
     } catch {
       onError();
