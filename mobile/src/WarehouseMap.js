@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { capacityBands, capacityFill, unknownCapacity } from './capacityHeatmap.mjs';
 import { mapGrid, matchingCell } from './model.mjs';
 import { Button, color, Tag, ui } from './ui';
 
@@ -7,6 +8,7 @@ export default function WarehouseMap({ items, draft, onCell, onCancel, onVoice }
   const [pickedZone, setPickedZone] = useState('');
   const [search, setSearch] = useState('');
   const [width, setWidth] = useState(0);
+  const [heatmap, setHeatmap] = useState(false);
   const cells = items ?? [];
   const zones = [...new Set(cells.map(cell => cell.zone))].sort();
   const zone = zones.includes(pickedZone) ? pickedZone : zones[0];
@@ -61,6 +63,14 @@ export default function WarehouseMap({ items, draft, onCell, onCancel, onVoice }
               <Text style={[styles.zoneText, item === zone && styles.activeZoneText]}>Зона {item}</Text>
             </Pressable>
           ))}
+          <Pressable
+            accessibilityRole="togglebutton"
+            accessibilityState={{ checked: heatmap }}
+            style={[styles.zone, heatmap && styles.activeZone]}
+            onPress={() => setHeatmap(current => !current)}
+          >
+            <Text style={[styles.zoneText, heatmap && styles.activeZoneText]}>Тепловая карта</Text>
+          </Pressable>
         </View>
       )}
       {zone && (
@@ -89,6 +99,7 @@ export default function WarehouseMap({ items, draft, onCell, onCancel, onVoice }
                         width={cellWidth}
                         source={draft?.sourceId === cell.id}
                         dim={!!search.trim() && !matches.has(cell.id)}
+                        heatmap={heatmap}
                         onPress={() => onCell(cell)}
                       />
                     ) : <View key={column} style={{ width: cellWidth }} />;
@@ -105,8 +116,14 @@ export default function WarehouseMap({ items, draft, onCell, onCancel, onVoice }
       {isEmpty(items) && <View style={ui.panel}><Text style={ui.body}>На складе пока нет ячеек.</Text></View>}
       {zones.length > 0 && (
         <View style={styles.legend}>
-          <LegendItem occupied label="Занята" />
-          <LegendItem label="Пустая" />
+          {heatmap ? [...capacityBands, unknownCapacity].map(band => (
+            <LegendItem key={band.label} fill={band.color} label={band.label} />
+          )) : (
+            <>
+              <LegendItem occupied label="Занята" />
+              <LegendItem label="Пустая" />
+            </>
+          )}
           {!!draft && <LegendItem source label="Исходная" />}
         </View>
       )}
@@ -125,30 +142,34 @@ function Metric({ value, label, tint }) {
   );
 }
 
-function CellTile({ cell, width, source, dim, onPress }) {
+function CellTile({ cell, width, source, dim, heatmap, onPress }) {
   const amount = cell.stocks.reduce((total, stock) => total + stock.quantity, 0);
   const status = source ? 'Источник' : cell.occupied ? `${amount} шт.` : 'Пусто';
+  const fill = heatmap && capacityFill(amount, cell.capacity);
+  const fillDescription = fill && (fill.label === 'н/д' ? 'вместимость неизвестна' : `загрузка ${fill.label}`);
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${cell.address}, ${status}`}
+      accessibilityLabel={`${cell.address}, ${status}${fill ? `, ${fillDescription}` : ''}`}
       accessibilityState={{ disabled: source }}
       disabled={source}
       onPress={onPress}
       style={({ pressed }) => [
-        styles.tile, { width }, cell.occupied && styles.occupied, source && styles.source, (dim || pressed) && styles.dim,
+        styles.tile, { width }, cell.occupied && styles.occupied, source && styles.source,
+        fill && !source && { backgroundColor: fill.color, borderColor: color.line },
+        (dim || pressed) && styles.dim,
       ]}
     >
       <Text style={styles.address} numberOfLines={1}>{cell.address}</Text>
-      <Text style={styles.cellStatus}>{status}</Text>
+      <Text style={styles.cellStatus}>{fill && !source ? fill.label : status}</Text>
     </Pressable>
   );
 }
 
-function LegendItem({ label, occupied, source }) {
+function LegendItem({ label, occupied, source, fill }) {
   return (
     <View style={ui.row}>
-      <View style={[styles.legendBox, occupied && styles.occupied, source && styles.source]} />
+      <View style={[styles.legendBox, occupied && styles.occupied, source && styles.source, fill && { backgroundColor: fill }]} />
       <Text style={ui.muted}>{label}</Text>
     </View>
   );

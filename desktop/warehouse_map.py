@@ -10,6 +10,25 @@ from PySide6.QtWidgets import (
 from ui import label, rows, table
 
 
+LOAD_BANDS = (
+    ("0%", "#e7ede8"),
+    ("<25%", "#d7ecd8"),
+    ("25–49%", "#b9dfbd"),
+    ("50–74%", "#ffe09c"),
+    ("75–99%", "#f8bdac"),
+    ("100%+", "#f49d92"),
+    ("Нет данных", "#e1e3e5"),
+)
+
+
+def load_band(total, capacity):
+    if not capacity or capacity <= 0:
+        return None, 6
+    percent = total * 100 // capacity
+    band = 1 + sum(percent >= threshold for threshold in (25, 50, 75, 100)) if total else 0
+    return percent, band
+
+
 class WarehouseMap(QWidget):
     cell_selected = Signal(object)
     placement_requested = Signal(object)
@@ -22,6 +41,12 @@ class WarehouseMap(QWidget):
         self.buttons = {}
         self.matches = []
         self.structure = None
+        load_style = [
+            f'QPushButton#cell[loadBand="{band}"] {{ background-color: {color}; }}'
+            for band, (_, color) in enumerate(LOAD_BANDS)
+        ]
+        load_style.append("QPushButton#heatToggle:checked { background: #d1e4da; border-color: #196658; }")
+        self.setStyleSheet("\n".join(load_style))
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         header = QHBoxLayout()
@@ -41,20 +66,48 @@ class WarehouseMap(QWidget):
         self.hint = label("", "muted")
         self.hint.hide()
         outer.addWidget(self.hint)
-        legend = QHBoxLayout()
+        legend_row = QHBoxLayout()
+        self.status_legend = QWidget()
+        legend = QHBoxLayout(self.status_legend)
+        legend.setContentsMargins(0, 0, 0, 0)
         for caption, color in [("Занята", "#a8d1b9"), ("Пуста", "#e0e5df"), ("Найдена", "#ffcf74")]:
             dot = label("■")
             dot.setStyleSheet(f"color: {color}; font-size: 18px;")
             legend.addWidget(dot)
             legend.addWidget(label(caption, "muted"))
             legend.addSpacing(8)
-        legend.addStretch()
-        outer.addLayout(legend)
+        legend_row.addWidget(self.status_legend)
+        legend_row.addStretch()
+        self.heatmap = QPushButton("Тепловая карта", objectName="heatToggle")
+        self.heatmap.setCheckable(True)
+        legend_row.addWidget(self.heatmap)
+        outer.addLayout(legend_row)
+
+        self.load_legend = QWidget()
+        load_grid = QGridLayout(self.load_legend)
+        load_grid.setContentsMargins(0, 0, 0, 0)
+        load_grid.setSpacing(5)
+        for index, (caption, color) in enumerate(LOAD_BANDS):
+            entry = QHBoxLayout()
+            dot = label("■")
+            dot.setStyleSheet(f"color: {color}; font-size: 18px;")
+            entry.addWidget(dot)
+            entry.addWidget(label(caption, "muted"))
+            entry.addStretch()
+            load_grid.addLayout(entry, index // 4, index % 4)
+        self.load_legend.hide()
+        outer.addWidget(self.load_legend)
         self.scroll = QScrollArea(widgetResizable=True)
         outer.addWidget(self.scroll, 1)
         self.search.textChanged.connect(self.update_search)
         self.results.cellClicked.connect(self.open_result)
         self.results.cellActivated.connect(self.open_result)
+        self.heatmap.toggled.connect(self.toggle_heatmap)
+
+    def toggle_heatmap(self, enabled):
+        self.status_legend.setVisible(not enabled)
+        self.load_legend.setVisible(enabled)
+        self.paint_cells()
 
     def set_data(self, cells, products):
         self.cells = {c["id"]: c for c in cells}
@@ -135,13 +188,22 @@ class WarehouseMap(QWidget):
 
     def paint_cells(self):
         found = {m[1] for m in self.matches}
+        show_load = self.heatmap.isChecked()
         for cid, button in self.buttons.items():
             c = self.cells[cid]
             total = sum(s["quantity"] for s in c["stocks"])
             amount = f"{total} ед." if c["occupied"] else "пусто"
-            button.setText(f"{c['address']}\n{amount}")
-            button.setToolTip(f"{c['address']} · {amount}")
-            props = {"occupied": c["occupied"], "found": cid in found, "selected": cid == self.selected}
+            status, details, band = amount, amount, -1
+            if show_load:
+                capacity = c.get("capacity")
+                percent, band = load_band(total, capacity)
+                status = "н/д" if percent is None else "<1%" if total and not percent else f"{percent}%"
+                details = (f"{total} из {capacity} ед. · {status}" if percent is not None
+                           else f"{amount} · вместимость не задана")
+            button.setText(f"{c['address']}\n{status}")
+            button.setToolTip(f"{c['address']} · {details}")
+            props = {"occupied": c["occupied"], "found": cid in found, "selected": cid == self.selected,
+                     "loadBand": band}
             if any(button.property(k) != v for k, v in props.items()):
                 for k, v in props.items():
                     button.setProperty(k, v)
