@@ -255,6 +255,10 @@ func TestCatalogAndValidation(t *testing.T) {
 	if product.Code != productCode {
 		t.Fatalf("first product code = %q", product.Code)
 	}
+	encodedID := expect[domain.Product](t, f.send("GET", prefix+"/products/%31", ""), 200)
+	if encodedID != product {
+		t.Fatalf("product with encoded ID = %+v, want %+v", encodedID, product)
+	}
 	leadingZero := expect[domain.Product](t, f.send("GET", prefix+"/products/code/0000000000123", ""), 200)
 	if leadingZero.Code != "0000000000123" || leadingZero.ID != 12 {
 		t.Fatalf("leading-zero code = %+v", leadingZero)
@@ -276,6 +280,7 @@ func TestCatalogAndValidation(t *testing.T) {
 	expectError(t, f.send("GET", prefix+"/cells/999/stocks", ""), 404, "CELL_NOT_FOUND")
 	expectError(t, f.send("GET", prefix+"/products/code/unknown", ""), 404, "UNKNOWN_PRODUCT_CODE")
 	expectError(t, f.send("GET", prefix+"/tasks/999", ""), 404, "TASK_NOT_FOUND")
+	expectError(t, f.send("POST", prefix+"/tasks/%39%39%39/validate-code", `{"code":"`+productCode+`"}`), 404, "TASK_NOT_FOUND")
 	expectError(t, f.send("GET", prefix+"/operations?type=unknown", ""), 400, "VALIDATION_ERROR")
 
 	for _, tt := range []struct {

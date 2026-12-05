@@ -4,8 +4,11 @@
 
 ## Быстрый запуск
 
+Установите Docker с плагином Compose. Из корня монорепозитория перейдите в `backend/`. Остальные команды в этом README также выполняются из `backend/`.
+
 ```bash
-docker compose up --build -d
+cd backend
+docker compose up --build -d --wait
 docker compose ps
 curl -fsS http://localhost:8080/health
 ```

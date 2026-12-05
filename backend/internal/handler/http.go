@@ -101,6 +101,14 @@ func parseID(value string) (int64, error) {
 	return id, nil
 }
 
+func parsePathID(r *http.Request) (int64, error) {
+	value, err := pathValue(r, "id")
+	if err != nil {
+		return 0, err
+	}
+	return parseID(value)
+}
+
 func pathValue(r *http.Request, key string) (string, error) {
 	value := chi.URLParam(r, key)
 	// Chi matches RawPath when present, preserving encoded slashes inside segments.
