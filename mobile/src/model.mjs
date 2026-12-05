@@ -92,10 +92,14 @@ export function confirmationPayload(task, amount, code) {
   };
 }
 
-export function stockSpeech(cell) {
-  const [zone, ...coordinates] = cell.address.split('-');
+export function spokenAddress(address) {
+  const [zone, ...coordinates] = address.split('-');
   const spokenZone = { A: 'А', B: 'Б' }[zone] ?? zone;
-  const address = [spokenZone, ...coordinates].join(', ');
+  return [spokenZone, ...coordinates].join(', ');
+}
+
+export function stockSpeech(cell) {
+  const address = spokenAddress(cell.address);
   if (!cell.stocks.length) return `Ячейка ${address} пуста.`;
 
   const plural = new Intl.PluralRules('ru-RU');
