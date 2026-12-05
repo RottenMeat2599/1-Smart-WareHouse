@@ -15,20 +15,23 @@ export function createDemoApi(seed) {
   }
 
   function cellView(id) {
-    const stocks = Array.from(inventory.get(id), ([product_id, quantity]) => ({
-      product_id, product_name: products.get(product_id).name, quantity,
-    }));
+    const stocks = Array.from(inventory.get(id), ([product_id, quantity]) => {
+      const { name, sku } = products.get(product_id);
+      return { product_id, product_name: name, product_sku: sku, quantity };
+    }).sort((a, b) => a.product_id - b.product_id);
     return { ...locations.get(id), occupied: stocks.length > 0, stocks };
   }
 
   function create(input) {
+    const product = products.get(input.product_id);
     const source = input.source_cell_id ?? null;
     const target = input.target_cell_id ?? null;
     const task = {
       ...input,
       id: tasks.length + 1,
       status: 'pending',
-      product_name: products.get(input.product_id).name,
+      product_name: product.name,
+      product_sku: product.sku,
       source_cell_id: source,
       target_cell_id: target,
       source_address: locations.get(source)?.address ?? null,

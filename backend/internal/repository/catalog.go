@@ -82,7 +82,7 @@ func (r *Repository) ProductStocks(ctx context.Context, id int64) ([]domain.Prod
 const cellSelect = `
 	SELECT c.id, c.address, c.zone, c."row", c."column", c.capacity,
 		coalesce(jsonb_agg(jsonb_build_object(
-			'product_id', p.id, 'product_name', p.name, 'quantity', s.quantity
+			'product_id', p.id, 'product_name', p.name, 'product_sku', p.sku, 'quantity', s.quantity
 		) ORDER BY p.id) FILTER (WHERE p.id IS NOT NULL), '[]'::jsonb)
 	FROM cells c
 	LEFT JOIN stocks s ON s.cell_id = c.id AND s.quantity > 0

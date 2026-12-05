@@ -1,28 +1,81 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { api } from './useWarehouse';
-import { confirmationPayload, quantityValue, taskNames } from './model.mjs';
+import { checkLocationQr } from './locationQr.mjs';
+import { confirmationPayload, productLabel, quantityValue, taskNames } from './model.mjs';
 import { Button, color, Message, Route, Sheet, Tag, ui } from './ui';
+
+const productBarcodeTypes = ['ean13', 'qr', 'code128'];
+const locationBarcodeTypes = ['qr'];
 
 export default function TaskSheet({ task, close, onComplete, onError }) {
   const [quantity, setQuantity] = useState(String(task.planned_quantity));
   const [code, setCode] = useState('');
   const [verified, setVerified] = useState(null);
-  const [addressesChecked, setAddressesChecked] = useState(false);
-  const [scanning, setScanning] = useState(false);
+  const [addressChecks, setAddressChecks] = useState({});
+  const [scanning, setScanning] = useState(null);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [checkStatus, setCheckStatus] = useState(false);
   const locked = useRef(false);
+  const scannerSession = useRef(null);
   const isPicking = task.type === 'picking';
   const amount = quantityValue(quantity, task.planned_quantity);
-  const canConfirm = addressesChecked && amount && (!isPicking || verified?.code === code.trim());
+  const locations = [
+    { role: 'source', label: 'Откуда', address: task.source_address },
+    { role: 'target', label: 'Куда', address: task.target_address },
+  ].filter(location => location.address);
+  const addressesChecked = locations.length > 0 && locations.every(({ role, address }) => addressChecks[role]?.address === address);
+  const canConfirm = !scanning && addressesChecked && amount && (!isPicking || verified?.code === code.trim());
+
+  useEffect(() => () => { scannerSession.current = null; }, []);
+
+  function toggleScanner(role) {
+    if (locked.current || checkStatus) return;
+    if (scannerSession.current?.role === role) {
+      scannerSession.current = null;
+      setScanning(null);
+      return;
+    }
+    const session = { role };
+    scannerSession.current = session;
+    setScanning(session);
+    setError('');
+    if (role === 'product') setVerified(null);
+    else setAddressChecks(previous => ({ ...previous, [role]: null }));
+  }
+
+  function handleScan(session, value) {
+    if (session !== scannerSession.current || locked.current) return;
+    scannerSession.current = null;
+    setScanning(null);
+    if (session.role === 'product') {
+      verify(value);
+      return;
+    }
+
+    const { role, address } = locations.find(location => location.role === session.role);
+    const failure = checkLocationQr(value, address);
+    if (failure) {
+      setError(failure);
+      return;
+    }
+    setAddressChecks(previous => ({ ...previous, [role]: { address, method: 'qr' } }));
+  }
+
+  function toggleManualCheck(role, address) {
+    if (scannerSession.current || locked.current || checkStatus) return;
+    setError('');
+    setAddressChecks(previous => ({
+      ...previous,
+      [role]: previous[role]?.address === address ? null : { address, method: 'manual' },
+    }));
+  }
 
   async function verify(value) {
-    if (locked.current || !value) return;
+    if (scannerSession.current || locked.current || !value) return;
     locked.current = true;
-    setScanning(false);
     setCode(value);
     setVerified(null);
     setError('');
@@ -53,7 +106,7 @@ export default function TaskSheet({ task, close, onComplete, onError }) {
   }
 
   async function confirm() {
-    if (locked.current || (!canConfirm && !checkStatus)) return;
+    if (scannerSession.current || locked.current || (!canConfirm && !checkStatus)) return;
     locked.current = true;
     setBusy('confirm');
     setError('');
@@ -81,7 +134,7 @@ export default function TaskSheet({ task, close, onComplete, onError }) {
             {task.status === 'pending' ? 'Ожидает' : 'Выполнено'}
           </Tag>
         </View>
-        <Text style={ui.strong}>{task.product_name}</Text>
+        <Text style={ui.strong}>{productLabel(task)}</Text>
         <Route from={task.source_address} to={task.target_address} />
         <Text style={ui.muted}>По плану {task.planned_quantity} шт.</Text>
       </View>
@@ -93,12 +146,14 @@ export default function TaskSheet({ task, close, onComplete, onError }) {
             <View style={ui.vertical}>
               <Text style={ui.strong}>Код товара</Text>
               <Button
-                label={scanning ? 'Закрыть камеру' : 'Сканировать код'}
+                label={scanning?.role === 'product' ? 'Закрыть камеру' : 'Сканировать код'}
                 variant="secondary"
-                disabled={!!busy || checkStatus}
-                onPress={() => setScanning(previous => !previous)}
+                disabled={!!busy || checkStatus || (!!scanning && scanning.role !== 'product')}
+                onPress={() => toggleScanner('product')}
               />
-              {scanning && <Scanner onScan={verify} />}
+              {scanning?.role === 'product' && (
+                <Scanner barcodeTypes={productBarcodeTypes} onScan={value => handleScan(scanning, value)} />
+              )}
               <View style={ui.row}>
                 <TextInput
                   accessibilityLabel="Код товара"
@@ -106,7 +161,7 @@ export default function TaskSheet({ task, close, onComplete, onError }) {
                   placeholderTextColor={color.muted}
                   autoCapitalize="none"
                   autoCorrect={false}
-                  editable={!busy && !checkStatus}
+                  editable={!scanning && !busy && !checkStatus}
                   style={[ui.input, ui.flex]}
                   value={code}
                   onChangeText={value => {
@@ -114,9 +169,9 @@ export default function TaskSheet({ task, close, onComplete, onError }) {
                     setVerified(null);
                     setError('');
                   }}
-                  onSubmitEditing={() => verify(code.trim())}
+                  onSubmitEditing={() => { if (!scanning && !checkStatus) verify(code.trim()); }}
                 />
-                <Button label="Проверить" variant="secondary" disabled={!code.trim() || !!busy || checkStatus} busy={busy === 'code'} onPress={() => verify(code.trim())} />
+                <Button label="Проверить" variant="secondary" disabled={scanning || !code.trim() || !!busy || checkStatus} busy={busy === 'code'} onPress={() => verify(code.trim())} />
               </View>
               {verified && <Message>Код подтверждён · {verified.name}</Message>}
             </View>
@@ -133,18 +188,52 @@ export default function TaskSheet({ task, close, onComplete, onError }) {
             />
             {quantity !== '' && !amount && <Text style={ui.muted}>Целое число от 1 до {task.planned_quantity}.</Text>}
           </View>
-          <Pressable
-            accessibilityRole="checkbox"
-            accessibilityState={{ checked: addressesChecked, disabled: !!busy || checkStatus }}
-            disabled={!!busy || checkStatus}
-            onPress={() => setAddressesChecked(previous => !previous)}
-            style={styles.check}
-          >
-            <View style={[styles.box, addressesChecked && styles.checkedBox]}>
-              {addressesChecked && <Text style={styles.checkMark}>✓</Text>}
-            </View>
-            <Text style={[ui.body, ui.flex]}>{task.type === 'movement' ? 'Адреса ячеек сверены' : 'Адрес ячейки сверен'}</Text>
-          </Pressable>
+          <View style={ui.vertical}>
+            <Text style={ui.strong}>Проверка ячеек</Text>
+            {locations.map(({ role, label, address }) => {
+              const check = addressChecks[role];
+              const checked = check?.address === address;
+              const qrChecked = checked && check.method === 'qr';
+              const scanningLocation = scanning?.role === role;
+              const manualDisabled = !!busy || checkStatus || !!scanning;
+              return (
+                <View key={role} style={ui.panel}>
+                  <View style={ui.between}>
+                    <Text style={ui.strong}>{label} · {address}</Text>
+                    {qrChecked && <Tag>QR подтверждён</Tag>}
+                  </View>
+                  <Button
+                    label={scanningLocation ? 'Закрыть камеру' : `Сканировать QR ${address}`}
+                    variant="secondary"
+                    disabled={!!busy || checkStatus || (!!scanning && !scanningLocation)}
+                    onPress={() => toggleScanner(role)}
+                  />
+                  {scanningLocation && (
+                    <Scanner
+                      barcodeTypes={locationBarcodeTypes}
+                      fallback="Можно сверить адрес вручную."
+                      onScan={value => handleScan(scanning, value)}
+                    />
+                  )}
+                  {!qrChecked && (
+                    <Pressable
+                      accessibilityRole="checkbox"
+                      accessibilityLabel={`Адрес ${address} сверен вручную`}
+                      accessibilityState={{ checked, disabled: manualDisabled }}
+                      disabled={manualDisabled}
+                      onPress={() => toggleManualCheck(role, address)}
+                      style={styles.check}
+                    >
+                      <View style={[styles.box, checked && styles.checkedBox]}>
+                        {checked && <Text style={styles.checkMark}>✓</Text>}
+                      </View>
+                      <Text style={[ui.body, ui.flex]}>Адрес сверен вручную</Text>
+                    </Pressable>
+                  )}
+                </View>
+              );
+            })}
+          </View>
           <Message error>{error}</Message>
           <Button
             label={checkStatus ? 'Проверить статус задания' : 'Подтвердить задание'}
@@ -158,7 +247,7 @@ export default function TaskSheet({ task, close, onComplete, onError }) {
   );
 }
 
-function Scanner({ onScan }) {
+function Scanner({ barcodeTypes, fallback = 'Можно ввести код вручную.', onScan }) {
   const [permission, requestPermission] = useCameraPermissions();
   const [error, setError] = useState('');
   const scanned = useRef(false);
@@ -167,7 +256,7 @@ function Scanner({ onScan }) {
   if (!permission.granted) {
     return (
       <View style={ui.vertical}>
-        <Message>{permission.canAskAgain ? 'Для сканирования нужен доступ к камере.' : 'Разрешите камеру в настройках устройства или введите код вручную.'}</Message>
+        <Message>{permission.canAskAgain ? 'Для сканирования нужен доступ к камере.' : `Разрешите камеру в настройках устройства. ${fallback}`}</Message>
         {permission.canAskAgain && <Button label="Разрешить камеру" onPress={() => requestPermission().catch(() => setError('Камера недоступна.'))} />}
         <Message error>{error}</Message>
       </View>
@@ -180,8 +269,8 @@ function Scanner({ onScan }) {
       <CameraView
         style={StyleSheet.absoluteFill}
         facing="back"
-        barcodeScannerSettings={{ barcodeTypes: ['ean13', 'qr', 'code128'] }}
-        onMountError={() => setError('Камера недоступна. Можно ввести код вручную.')}
+        barcodeScannerSettings={{ barcodeTypes }}
+        onMountError={() => setError(`Камера недоступна. ${fallback}`)}
         onBarcodeScanned={({ data }) => {
           if (scanned.current || !data?.trim()) return;
           scanned.current = true;

@@ -20,7 +20,7 @@ export function parseAddress(transcript) {
     .replace(/[-‐‑‒–—−.,:;!?]+/gu, ' ')
     .replace(/([a-zа-яё])(?=\d)/gu, '$1 ')
     .replace(/(\d)(?=[a-zа-яё])/gu, '$1 ')
-    .trim().split(/\s+/u);
+    .trim().split(/\s+/u).filter(word => word !== 'дефис' && word !== 'тире');
   const address = [];
   let spokenTens = false;
   for (const word of words) {
@@ -55,9 +55,15 @@ export function quantityValue(text, maximum = integerLimit) {
 export function matchingCell(cell, search) {
   const query = search.trim().toLocaleLowerCase('ru');
   if (!query) return true;
-  const address = parseAddress(query) ?? query;
-  return cell.address.toLowerCase().includes(address.toLowerCase())
-    || cell.stocks.some(stock => stock.product_name.toLocaleLowerCase('ru').includes(query));
+  const address = parseAddress(query);
+  const addressPrefix = query.replace(/^([абв])(?=[\s\d-]|$)/u, (_, zone) => zoneLetters[zone].toLowerCase());
+  const addressMatches = address ? cell.address === address : cell.address.toLowerCase().includes(addressPrefix);
+  return addressMatches || cell.stocks.some(stock =>
+    stock.product_name.toLocaleLowerCase('ru').includes(query) || stock.product_sku?.toLowerCase().includes(query));
+}
+
+export function productLabel({ product_name, product_sku }) {
+  return product_sku ? `${product_name} · ${product_sku}` : product_name;
 }
 
 export function mapGrid(cells) {
@@ -86,6 +92,18 @@ export function confirmationPayload(task, amount, code) {
   };
 }
 
-export const stockSpeech = cell => cell.stocks.length
-  ? `Ячейка ${cell.address}. ${cell.stocks.map(stock => `${stock.product_name}, количество ${stock.quantity}`).join('. ')}.`
-  : `Ячейка ${cell.address} пуста.`;
+export function spokenAddress(address) {
+  const [zone, ...coordinates] = address.split('-');
+  const spokenZone = { A: 'А', B: 'Б' }[zone] ?? zone;
+  return [spokenZone, ...coordinates].join(', ');
+}
+
+export function stockSpeech(cell) {
+  const address = spokenAddress(cell.address);
+  if (!cell.stocks.length) return `Ячейка ${address} пуста.`;
+
+  const plural = new Intl.PluralRules('ru-RU');
+  const units = { one: 'единица', few: 'единицы', many: 'единиц', other: 'единицы' };
+  const stocks = cell.stocks.map(({ product_name, quantity }) => `${product_name}, ${quantity} ${units[plural.select(quantity)]}`);
+  return `Ячейка ${address}. ${stocks.join('. ')}.`;
+}
