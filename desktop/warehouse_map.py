@@ -3,35 +3,26 @@ from functools import partial
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
-    QFrame, QGridLayout, QHBoxLayout, QLineEdit, QPushButton, QScrollArea,
+    QCheckBox, QFrame, QGridLayout, QHBoxLayout, QLineEdit, QPushButton, QScrollArea,
     QVBoxLayout, QWidget,
 )
 
 from ui import label, rows, table
+from warehouse_data import cell_order, known_capacity, stock_quantity
 
-
-LOAD_BANDS = (
-    ("0%", "#e7ede8"),
-    ("<25%", "#d7ecd8"),
-    ("25–49%", "#b9dfbd"),
-    ("50–74%", "#ffe09c"),
-    ("75–99%", "#f8bdac"),
-    ("100%+", "#f49d92"),
-    ("Нет данных", "#e1e3e5"),
-)
-
-
-def load_band(total, capacity):
-    if not capacity or capacity <= 0:
-        return None, 6
-    percent = total * 100 // capacity
-    band = 1 + sum(percent >= threshold for threshold in (25, 50, 75, 100)) if total else 0
-    return percent, band
+CELLS_PER_ROW = 5
+LOAD_LEGEND = [
+    ("0%", "#edf4ef"),
+    ("до 50%", "#c9ead8"),
+    ("50–<80%", "#f8e6a8"),
+    ("80–100%", "#ffcf9f"),
+    ("свыше 100%", "#f6bbba"),
+    ("неизвестно", "#e7eaec"),
+]
 
 
 class WarehouseMap(QWidget):
     cell_selected = Signal(object)
-    placement_requested = Signal(object)
 
     def __init__(self):
         super().__init__()
@@ -39,14 +30,10 @@ class WarehouseMap(QWidget):
         self.products = []
         self.selected = None
         self.buttons = {}
-        self.matches = []
+        self.found_cells = set()
+        self.suggestions = []
+        self.search_submitted = False
         self.structure = None
-        load_style = [
-            f'QPushButton#cell[loadBand="{band}"] {{ background-color: {color}; }}'
-            for band, (_, color) in enumerate(LOAD_BANDS)
-        ]
-        load_style.append("QPushButton#heatToggle:checked { background: #d1e4da; border-color: #196658; }")
-        self.setStyleSheet("\n".join(load_style))
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         header = QHBoxLayout()
@@ -58,58 +45,65 @@ class WarehouseMap(QWidget):
         self.search = QLineEdit(placeholderText="Название или артикул товара…")
         self.search.setAccessibleName("Поиск товара")
         self.search.setClearButtonEnabled(True)
-        outer.addWidget(self.search)
-        self.results = table(["Товар", "Артикул", "Адрес", "Остаток"], 0)
+        search_controls = QHBoxLayout()
+        search_controls.addWidget(self.search, 1)
+        self.find = QPushButton("Найти", objectName="primary")
+        self.find.setEnabled(False)
+        search_controls.addWidget(self.find)
+        outer.addLayout(search_controls)
+        self.results = table(["Товар", "Артикулов", "Остаток всего"], 0)
         self.results.setMaximumHeight(135)
         self.results.hide()
         outer.addWidget(self.results)
         self.hint = label("", "muted")
+        self.hint.setWordWrap(True)
         self.hint.hide()
         outer.addWidget(self.hint)
-        legend_row = QHBoxLayout()
-        self.status_legend = QWidget()
-        legend = QHBoxLayout(self.status_legend)
-        legend.setContentsMargins(0, 0, 0, 0)
-        for caption, color in [("Занята", "#a8d1b9"), ("Пуста", "#e0e5df"), ("Найдена", "#ffcf74")]:
-            dot = label("■")
-            dot.setStyleSheet(f"color: {color}; font-size: 18px;")
-            legend.addWidget(dot)
-            legend.addWidget(label(caption, "muted"))
-            legend.addSpacing(8)
-        legend_row.addWidget(self.status_legend)
-        legend_row.addStretch()
-        self.heatmap = QPushButton("Тепловая карта", objectName="heatToggle")
-        self.heatmap.setCheckable(True)
-        legend_row.addWidget(self.heatmap)
-        outer.addLayout(legend_row)
-
-        self.load_legend = QWidget()
-        load_grid = QGridLayout(self.load_legend)
-        load_grid.setContentsMargins(0, 0, 0, 0)
-        load_grid.setSpacing(5)
-        for index, (caption, color) in enumerate(LOAD_BANDS):
-            entry = QHBoxLayout()
-            dot = label("■")
-            dot.setStyleSheet(f"color: {color}; font-size: 18px;")
-            entry.addWidget(dot)
-            entry.addWidget(label(caption, "muted"))
-            entry.addStretch()
-            load_grid.addLayout(entry, index // 4, index % 4)
-        self.load_legend.hide()
+        self.show_load = QCheckBox("Показать загрузку")
+        self.found_hint = label("ячейки с найденными товарами выделены синим", "muted")
+        self.found_hint.setWordWrap(True)
+        self.found_hint.hide()
+        map_controls = QHBoxLayout()
+        map_controls.addWidget(self.show_load)
+        map_controls.addSpacing(12)
+        map_controls.addWidget(self.found_hint, 1)
+        map_controls.addStretch()
+        outer.addLayout(map_controls)
+        self.normal_legend = self.legend([("Занята", "#a8d1b9"), ("Пуста", "#e0e5df")])
+        self.load_legend = self.legend(LOAD_LEGEND)
+        outer.addWidget(self.normal_legend)
         outer.addWidget(self.load_legend)
+        self.load_legend.hide()
         self.scroll = QScrollArea(widgetResizable=True)
         outer.addWidget(self.scroll, 1)
-        self.search.textChanged.connect(self.update_search)
-        self.results.cellClicked.connect(self.open_result)
-        self.results.cellActivated.connect(self.open_result)
-        self.heatmap.toggled.connect(self.toggle_heatmap)
+        self.show_load.toggled.connect(self.change_mode)
+        self.search.textChanged.connect(self.edit_search)
+        self.search.returnPressed.connect(self.find_product)
+        self.find.clicked.connect(self.find_product)
+        self.results.cellClicked.connect(self.apply_suggestion)
+        self.results.cellActivated.connect(self.apply_suggestion)
 
-    def toggle_heatmap(self, enabled):
-        self.status_legend.setVisible(not enabled)
+    def legend(self, entries):
+        body = QWidget()
+        layout = QHBoxLayout(body)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(6)
+        for caption, color in entries:
+            swatch = label()
+            swatch.setFixedSize(11, 11)
+            swatch.setStyleSheet(f"background: {color}; border: 1px solid #87978e; border-radius: 2px;")
+            layout.addWidget(swatch)
+            layout.addWidget(label(caption, "muted"))
+        layout.addStretch()
+        return body
+
+    def change_mode(self, enabled):
+        self.normal_legend.setVisible(not enabled)
         self.load_legend.setVisible(enabled)
         self.paint_cells()
 
     def set_data(self, cells, products):
+        cells = sorted(cells, key=cell_order)
         self.cells = {c["id"]: c for c in cells}
         self.products = products
         if self.selected not in self.cells:
@@ -137,12 +131,14 @@ class WarehouseMap(QWidget):
             layout.addWidget(label(f"Зона {zone}", "section"))
             grid = QGridLayout()
             grid.setSpacing(5)
-            for cell in cells:
+            for column in range(CELLS_PER_ROW):
+                grid.setColumnStretch(column, 1)
+            for index, cell in enumerate(cells):
                 button = QPushButton(objectName="cell")
                 button.setCursor(Qt.CursorShape.PointingHandCursor)
                 button.clicked.connect(partial(self.select, cell["id"]))
                 self.buttons[cell["id"]] = button
-                grid.addWidget(button, cell["row"] - 1, cell["column"] - 1)
+                grid.addWidget(button, *divmod(index, CELLS_PER_ROW))
             layout.addLayout(grid)
             zones.addWidget(panel)
         if not groups:
@@ -158,55 +154,111 @@ class WarehouseMap(QWidget):
         self.scroll.ensureWidgetVisible(self.buttons[cell_id])
         self.cell_selected.emit(cell_id)
 
+    def edit_search(self):
+        self.search_submitted = False
+        self.results.clearSelection()
+        self.update_search()
+
+    def find_product(self):
+        if not self.search.text().strip():
+            return
+        self.search_submitted = True
+        self.results.clearSelection()
+        self.update_search()
+        first_cell = next((cid for cid in self.cells if cid in self.found_cells), None)
+        if first_cell is not None:
+            self.scroll.ensureWidgetVisible(self.buttons[first_cell])
+
     def update_search(self):
         term = self.search.text().strip().casefold()
-        locations = defaultdict(list)
-        for c in self.cells.values():
-            for s in c["stocks"]:
-                locations[s["product_id"]].append((c["id"], c["address"], s["quantity"]))
-        matches = []
+        groups = defaultdict(list)
         if term:
-            for p in self.products:
-                if term in p["name"].casefold() or term in p["sku"].casefold():
-                    for cid, addr, qty in locations[p["id"]] or [(None, "Нет остатка", 0)]:
-                        matches.append((p["id"], cid, p["name"], p["sku"], addr, qty))
-        if self.matches != matches:
-            self.matches = matches
-            rows(self.results, [(name, sku, addr, f"{qty} ед.") for _, _, name, sku, addr, qty in matches])
-        self.results.setVisible(bool(matches))
-        self.hint.setVisible(bool(term))
-        self.hint.setText("Выберите строку, чтобы открыть ячейку или разместить товар без остатка."
-                          if matches else "Товары по запросу не найдены.")
+            for product in self.products:
+                name = product["name"].casefold()
+                if term in name or term in product["sku"].casefold():
+                    groups[name].append(product)
+        self.found_cells = set()
+        suggestions = []
+        hint = ""
+        if not self.search_submitted:
+            totals = defaultdict(int)
+            if groups:
+                for cell in self.cells.values():
+                    for stock in cell["stocks"]:
+                        totals[stock["product_id"]] += stock["quantity"]
+            for group in groups.values():
+                total = sum(totals[product["id"]] for product in group)
+                suggestions.append((group[0]["name"], len(group), f"{total} ед."))
+        else:
+            matches = [product for group in groups.values() for product in group]
+            exact_sku = [product for product in matches if term == product["sku"].casefold()]
+            products = exact_sku or groups.get(term) or matches
+            product_ids = {product["id"] for product in products}
+            self.found_cells = {
+                cell["id"] for cell in self.cells.values()
+                if any(stock["product_id"] in product_ids and stock["quantity"] > 0 for stock in cell["stocks"])
+            }
+            if not products:
+                hint = "Товары по запросу не найдены"
+            elif not self.found_cells:
+                hint = "Нет остатков по найденным товарам."
+        if self.suggestions != suggestions:
+            self.suggestions = suggestions
+            rows(self.results, suggestions)
+        self.find.setEnabled(bool(term))
+        self.results.setVisible(bool(suggestions))
+        self.hint.setText(hint)
+        self.hint.setVisible(bool(hint))
+        self.found_hint.setVisible(bool(self.found_cells))
         self.paint_cells()
 
-    def open_result(self, row, column):
-        pid, cid, *_ = self.matches[row]
-        if cid is None:
-            self.placement_requested.emit(pid)
-        else:
-            self.select(cid)
+    def apply_suggestion(self, row, column):
+        if 0 <= row < len(self.suggestions):
+            self.search.setText(self.suggestions[row][0])
 
     def paint_cells(self):
-        found = {m[1] for m in self.matches}
-        show_load = self.heatmap.isChecked()
+        show_load = self.show_load.isChecked()
         for cid, button in self.buttons.items():
             c = self.cells[cid]
-            total = sum(s["quantity"] for s in c["stocks"])
+            total = stock_quantity(c)
             amount = f"{total} ед." if c["occupied"] else "пусто"
-            status, details, band = amount, amount, -1
+            tooltip = amount
+            level = ""
             if show_load:
-                capacity = c.get("capacity")
-                percent, band = load_band(total, capacity)
-                status = "н/д" if percent is None else "<1%" if total and not percent else f"{percent}%"
-                details = (f"{total} из {capacity} ед. · {status}" if percent is not None
-                           else f"{amount} · вместимость не задана")
-            button.setText(f"{c['address']}\n{status}")
-            button.setToolTip(f"{c['address']} · {details}")
-            props = {"occupied": c["occupied"], "found": cid in found, "selected": cid == self.selected,
-                     "loadBand": band}
+                capacity = known_capacity(c)
+                amount, level = self.load_label(total, capacity)
+                load_text = " ".join(amount.splitlines())
+                tooltip = f"{total} ед. · {load_text}"
+                if capacity is not None:
+                    tooltip += f" · вместимость {capacity}"
+            button.setText(f"{c['address']}\n{amount}")
+            button.setToolTip(f"{c['address']} · {tooltip}")
+            props = {"occupied": c["occupied"], "found": cid in self.found_cells,
+                     "selected": cid == self.selected, "heat": show_load, "load": level}
             if any(button.property(k) != v for k, v in props.items()):
                 for k, v in props.items():
                     button.setProperty(k, v)
                 button.style().unpolish(button)
                 button.style().polish(button)
                 button.update()
+
+    @staticmethod
+    def load_label(total, capacity):
+        if capacity is None:
+            return "Вместимость\nнеизвестна", "unknown"
+        percent = total * 100 / capacity
+        if total > capacity:
+            level = "over"
+        elif percent >= 80:
+            level = "high"
+        elif percent >= 50:
+            level = "medium"
+        elif total:
+            level = "low"
+        else:
+            level = "empty"
+        display = f"{percent:.2f}"
+        if (total > capacity and display == "100.00") or (total and display == "0.00"):
+            display = f"{percent:.10f}"
+        display = display.rstrip("0").rstrip(".").replace(".", ",")
+        return f"{display}%" + (" · избыток" if level == "over" else ""), level

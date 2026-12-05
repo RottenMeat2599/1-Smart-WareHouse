@@ -39,10 +39,8 @@ def rows(widget, records):
             widget.setItem(r, c, item)
 
 
-def product_label(record, catalog=None):
-    sku = record.get("product_sku")
-    if not sku and catalog is not None:
-        sku = catalog.get(record["product_id"], {}).get("sku")
+def product_label(record, catalog):
+    sku = record.get("product_sku") or catalog.get(record["product_id"], {}).get("sku")
     return f"{record['product_name']} · {sku}" if sku else record["product_name"]
 
 
@@ -91,8 +89,22 @@ QPushButton:disabled, QPushButton#primary:disabled { background: #e4e9e6; color:
 QPushButton#cell { padding: 2px 6px; min-height: 39px; min-width: 62px; font-weight: 600;
                    background: #f5f6f3; color: #53655d; border: 1px dashed #aebcb1; }
 QPushButton#cell[occupied="true"] { background: #d9ede2; color: #174e3c; border: 1px solid #9dbdac; }
-QPushButton#cell[found="true"] { background: #ffe4a8; color: #61420a; border: 1px solid #b98832; }
 QPushButton#cell[selected="true"], QPushButton#cell:focus { border: 2px solid #1a5145; }
+QPushButton#cell[heat="true"] { border: 1px solid #aebcb1; }
+QPushButton#cell[load="empty"] { background: #edf4ef; color: #244238; }
+QPushButton#cell[load="low"] { background: #c9ead8; color: #244238; }
+QPushButton#cell[load="medium"] { background: #f8e6a8; color: #513916; }
+QPushButton#cell[load="high"] { background: #ffcf9f; color: #582e17; }
+QPushButton#cell[load="over"] { background: #f6bbba; color: #6a231f; border-color: #b4645c; }
+QPushButton#cell[load="unknown"] { background: #e7eaec; color: #404b55; font-size: 11px; }
+QPushButton#cell[heat="true"][selected="true"], QPushButton#cell[heat="true"]:focus {
+    border: 2px solid #1a5145;
+}
+QPushButton#cell[found="true"] { border: 2px solid #1865a8; }
+QPushButton#cell[found="true"][selected="true"] { border: 3px dashed #1865a8; }
+QPushButton#suggestion { text-align: left; min-height: 34px; padding: 3px 8px; background: #edf6f1; }
+QPushButton#suggestion:hover { background: #d9ede2; }
+QPushButton#suggestion:disabled { background: #e4e9e6; }
 QTableWidget { background: #fff; alternate-background-color: #f4f7f4; border: 1px solid #d4dfd8;
                selection-background-color: #d0e7dc; selection-color: #183431; }
 QTableWidget::item { padding: 0 5px; }
