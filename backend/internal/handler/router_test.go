@@ -39,3 +39,21 @@ func TestDocumentationAndCORS(t *testing.T) {
 		}
 	}
 }
+
+func TestMethodNotAllowed(t *testing.T) {
+	router := New(nil, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+	for path, allowed := range map[string]string{
+		"/docs":                   "GET",
+		"/api/v1/tasks":           "GET, POST",
+		"/api/v1/tasks/1/confirm": "POST",
+	} {
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, httptest.NewRequest(http.MethodDelete, path, nil))
+		if response.Code != http.StatusMethodNotAllowed || response.Header().Get("Allow") != allowed {
+			t.Errorf("DELETE %s = %d, Allow %q, want 405 and %q", path, response.Code, response.Header().Get("Allow"), allowed)
+		}
+		if !strings.Contains(response.Body.String(), `"code":"VALIDATION_ERROR"`) {
+			t.Errorf("DELETE %s returned unexpected error body: %s", path, response.Body.String())
+		}
+	}
+}

@@ -26,7 +26,14 @@ func New(repo *repository.Repository, log *slog.Logger, origins []string) http.H
 	r.NotFound(func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]*domain.Error{"error": domain.Invalid("Маршрут не найден")})
 	})
-	r.MethodNotAllowed(func(w http.ResponseWriter, _ *http.Request) {
+	r.MethodNotAllowed(func(w http.ResponseWriter, req *http.Request) {
+		var allowed []string
+		for _, method := range []string{http.MethodGet, http.MethodPost} {
+			if r.Match(chi.NewRouteContext(), method, req.URL.EscapedPath()) {
+				allowed = append(allowed, method)
+			}
+		}
+		w.Header().Set("Allow", strings.Join(allowed, ", "))
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]*domain.Error{"error": domain.Invalid("Метод не поддерживается")})
 	})
 
@@ -148,7 +155,7 @@ func New(repo *repository.Repository, log *slog.Logger, origins []string) http.H
 
 func getByID[T any](h handler, get func(context.Context, int64) (T, error)) http.HandlerFunc {
 	return answer(h, func(r *http.Request) (T, error) {
-		id, err := parseID(chi.URLParam(r, "id"))
+		id, err := parsePathID(r)
 		if err != nil {
 			var zero T
 			return zero, err
@@ -159,7 +166,7 @@ func getByID[T any](h handler, get func(context.Context, int64) (T, error)) http
 
 func postByID[Input, Output any](h handler, run func(context.Context, int64, Input) (Output, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		id, err := parseID(chi.URLParam(r, "id"))
+		id, err := parsePathID(r)
 		if err != nil {
 			h.fail(w, r, err)
 			return
