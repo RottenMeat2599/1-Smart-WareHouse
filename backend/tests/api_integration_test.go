@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -263,8 +264,8 @@ func TestCatalogAndValidation(t *testing.T) {
 	if leadingZero.Code != "0000000000123" || leadingZero.ID != 12 {
 		t.Fatalf("leading-zero code = %+v", leadingZero)
 	}
-	allCells := expect[items[domain.Cell]](t, f.send("GET", prefix+"/cells", ""), 200).Items
-	if len(allCells) != 24 || allCells[0].Occupied || !allCells[2].Occupied || len(allCells[2].Stocks) != 2 {
+	allCells := verifyDemoMap(t, f)
+	if allCells[0].Occupied || !allCells[2].Occupied || len(allCells[2].Stocks) != 2 {
 		t.Fatalf("unexpected warehouse map: %+v", allCells)
 	}
 	empty := expect[domain.Cell](t, f.send("GET", prefix+"/cells/1", ""), 200)
@@ -314,6 +315,74 @@ func TestCatalogAndValidation(t *testing.T) {
 	verifyStocks(t, f, 0, 0)
 	if ops := expect[items[domain.Operation]](t, f.send("GET", prefix+"/operations", ""), 200).Items; ops == nil || len(ops) != 0 {
 		t.Fatalf("journal = %+v", ops)
+	}
+}
+
+func verifyDemoMap(t *testing.T, f fixture) []domain.Cell {
+	t.Helper()
+	cells := expect[items[domain.Cell]](t, f.send("GET", prefix+"/cells", ""), 200).Items
+	if len(cells) != 40 {
+		t.Fatalf("got %d demo cells, want 40", len(cells))
+	}
+	for index, zone := range []string{"A", "B"} {
+		for column := 1; column <= 20; column++ {
+			cell := cells[index*20+column-1]
+			address := fmt.Sprintf("%s-1-%d", zone, column)
+			if cell.Address != address || cell.Zone != zone || cell.Row != 1 || cell.Column != int32(column) {
+				t.Fatalf("unexpected demo cell %+v, want %s", cell, address)
+			}
+		}
+	}
+	return cells
+}
+
+func TestUpgradeLegacyDemoLayout(t *testing.T) {
+	f := setup(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	// Restore the old map in this test schema, preserving the original cell IDs.
+	if _, err := f.db.Exec(ctx, `
+		DELETE FROM cells WHERE id > 24;
+		UPDATE cells SET "row" = (id - 1) % 12 / 4 + 1, "column" = (id - 1) % 4 + 1,
+			address = format('%s-%s-%s', zone, (id - 1) % 12 / 4 + 1, (id - 1) % 4 + 1);
+		ALTER TABLE cells ALTER COLUMN id RESTART WITH 25;
+	`); err != nil {
+		t.Fatal(err)
+	}
+	placement := create(t, f, `{"type":"placement","product_id":1,"target_cell_id":18,"planned_quantity":4}`)
+	verifyCompleted(t, f.confirm(placement, `{"actual_quantity":4,"target_cell_id":18}`), placement.ID, 4)
+	oldCell := expect[domain.Cell](t, f.send("GET", prefix+"/cells/by-address/B-2-2", ""), 200)
+
+	// An imported warehouse can have the same cell layout with a different catalogue.
+	if _, err := f.db.Exec(ctx, "UPDATE products SET sku = 'CUSTOM' WHERE id = 1"); err != nil {
+		t.Fatal(err)
+	}
+	if loaded, err := seeds.Load(ctx, f.db, nil, false); err != nil || loaded {
+		t.Fatalf("custom catalogue: loaded=%v, error=%v", loaded, err)
+	}
+	if oldMap := expect[items[domain.Cell]](t, f.send("GET", prefix+"/cells", ""), 200).Items; len(oldMap) != 24 {
+		t.Fatalf("custom warehouse got %d cells, want 24", len(oldMap))
+	}
+	if _, err := f.db.Exec(ctx, "UPDATE products SET sku = 'BR-6204' WHERE id = 1"); err != nil {
+		t.Fatal(err)
+	}
+
+	for i := 0; i < 2; i++ {
+		if loaded, err := seeds.Load(ctx, f.db, nil, false); err != nil || loaded != (i == 0) {
+			t.Fatalf("legacy upgrade iteration %d: loaded=%v, error=%v", i, loaded, err)
+		}
+		verifyDemoMap(t, f)
+	}
+	cell := expect[domain.Cell](t, f.send("GET", prefix+"/cells/by-address/B-1-6", ""), 200)
+	if cell.ID != oldCell.ID || !slices.Equal(cell.Stocks, oldCell.Stocks) {
+		t.Fatalf("upgraded cell = %+v, want ID and stocks from %+v", cell, oldCell)
+	}
+	expectError(t, f.send("GET", prefix+"/cells/by-address/B-2-2", ""), 404, "CELL_NOT_FOUND")
+	verifyCompleted(t, f.send("GET", taskURL(placement.ID), ""), placement.ID, 4)
+	journal := expect[items[domain.Operation]](t, f.send("GET", prefix+"/operations", ""), 200).Items
+	if len(journal) != 1 || journal[0].TaskID != placement.ID || journal[0].Quantity != 4 ||
+		journal[0].TargetAddress == nil || *journal[0].TargetAddress != cell.Address {
+		t.Fatalf("unexpected journal after upgrade: %+v", journal)
 	}
 }
 

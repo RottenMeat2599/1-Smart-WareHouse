@@ -42,8 +42,8 @@ type dataset struct {
 	} `json:"stocks"`
 }
 
-// Load imports the embedded demo when input is nil. Without reset, an already
-// initialized warehouse is untouched; explicit imports require an empty database.
+// Load imports the embedded demo or updates its legacy layout when input is nil.
+// Explicit imports require an empty warehouse unless reset is enabled.
 func Load(ctx context.Context, db *pgxpool.Pool, input io.Reader, reset bool) (bool, error) {
 	custom := input != nil
 	if input == nil {
@@ -82,7 +82,8 @@ func Load(ctx context.Context, db *pgxpool.Pool, input io.Reader, reset bool) (b
 				if custom {
 					return fmt.Errorf("warehouse already contains data; use reset-demo with an explicit input to replace it")
 				}
-				return nil
+				loaded, err = upgradeDemoLayout(ctx, tx)
+				return err
 			}
 		}
 		if err := insert(ctx, tx, data); err != nil {
