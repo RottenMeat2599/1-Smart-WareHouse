@@ -59,6 +59,11 @@ func run(ctx context.Context, args []string) error {
 		return fmt.Errorf("create database pool: %w", err)
 	}
 	defer db.Close()
+	if command == "serve" {
+		if err := waitForPostgres(startup, db); err != nil {
+			return fmt.Errorf("wait for PostgreSQL: %w", err)
+		}
+	}
 	if err := migrations.Apply(startup, db); err != nil {
 		return fmt.Errorf("initialize PostgreSQL: %w", err)
 	}
@@ -87,6 +92,22 @@ func run(ctx context.Context, args []string) error {
 	}
 	cancel()
 	return serve(ctx, cfg, db, log)
+}
+
+func waitForPostgres(ctx context.Context, db *pgxpool.Pool) error {
+	retry := time.NewTicker(500 * time.Millisecond)
+	defer retry.Stop()
+	for {
+		err := db.Ping(ctx)
+		if err == nil {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-retry.C:
+		}
+	}
 }
 
 func serve(ctx context.Context, cfg config.Config, db *pgxpool.Pool, log *slog.Logger) error {
