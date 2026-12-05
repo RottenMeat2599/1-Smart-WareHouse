@@ -1,0 +1,14 @@
+{
+  "expo": {
+    "name": "Склад WMS",
+    "slug": "warehouse-mobile",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "android": { "package": "com.warehouse.mobile" },
+    "plugins": [
+      ["expo-build-properties", { "android": { "usesCleartextTraffic": true } }],
+      ["expo-camera", { "recordAudioAndroid": false, "cameraPermission": "Разрешите камеру для сканирования товарных кодов." }],
+      ["expo-speech-recognition", { "microphonePermission": "Разрешите микрофон для запроса остатков." }]
+    ]
+  }
+}
