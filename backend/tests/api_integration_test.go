@@ -325,11 +325,12 @@ func verifyDemoMap(t *testing.T, f fixture) []domain.Cell {
 		t.Fatalf("warehouse map has %d cells, want 40", len(cells))
 	}
 	for index, zone := range []string{"A", "B"} {
-		for column := 1; column <= 20; column++ {
-			cell := cells[index*20+column-1]
-			address := fmt.Sprintf("%s-1-%d", zone, column)
-			if cell.Address != address || cell.Zone != zone || cell.Row != 1 || cell.Column != int32(column) {
-				t.Fatalf("unexpected demo cell %+v, want %s", cell, address)
+		for position := 0; position < 20; position++ {
+			cell := cells[index*20+position]
+			address := fmt.Sprintf("%s-1-%d", zone, position+1)
+			row, column := int32(position/5+1), int32(position%5+1)
+			if cell.Address != address || cell.Zone != zone || cell.Row != row || cell.Column != column {
+				t.Fatalf("unexpected demo cell %+v, want %s at (%d, %d)", cell, address, row, column)
 			}
 		}
 	}
@@ -403,6 +404,56 @@ func TestUpgradeLegacyDemoLayout(t *testing.T) {
 	if len(journal) != 1 || journal[0].TaskID != placement.ID || journal[0].Quantity != 4 ||
 		journal[0].TargetAddress == nil || *journal[0].TargetAddress != cell.Address {
 		t.Fatalf("unexpected journal after upgrade: %+v", journal)
+	}
+}
+
+func TestReshapeFlatDemoLayout(t *testing.T) {
+	f := setup(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	// Restore the 40-cell layout as it was before the four-row grid.
+	if _, err := f.db.Exec(ctx, `
+		UPDATE cells SET "row" = 1, "column" = ("row" - 1) * 5 + "column" WHERE "row" > 1
+	`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.db.Exec(ctx, "UPDATE cells SET capacity = 200 WHERE id = 26"); err != nil {
+		t.Fatal(err)
+	}
+	if loaded, err := seeds.Load(ctx, f.db, nil, false); err != nil || loaded {
+		t.Fatalf("custom flat layout: loaded=%v, error=%v", loaded, err)
+	}
+	cell := expect[domain.Cell](t, f.send("GET", prefix+"/cells/by-address/B-1-6", ""), 200)
+	if cell.Row != 1 || cell.Column != 6 || cell.Capacity == nil || *cell.Capacity != 200 {
+		t.Fatalf("custom cell was changed: %+v", cell)
+	}
+	if _, err := f.db.Exec(ctx, "UPDATE cells SET capacity = 100 WHERE id = 26"); err != nil {
+		t.Fatal(err)
+	}
+	placement := create(t, f, `{"type":"placement","product_id":1,"target_cell_id":26,"planned_quantity":4}`)
+	verifyCompleted(t, f.confirm(placement, `{"actual_quantity":4,"target_cell_id":26}`), placement.ID, 4)
+	before := expect[items[domain.Cell]](t, f.send("GET", prefix+"/cells", ""), 200).Items
+	journal := expect[items[domain.Operation]](t, f.send("GET", prefix+"/operations", ""), 200).Items
+	if len(journal) != 1 {
+		t.Fatalf("unexpected journal before reshape: %+v", journal)
+	}
+
+	for i := 0; i < 2; i++ {
+		if loaded, err := seeds.Load(ctx, f.db, nil, false); err != nil || loaded != (i == 0) {
+			t.Fatalf("flat upgrade iteration %d: loaded=%v, error=%v", i, loaded, err)
+		}
+		for index, cell := range verifyDemoMap(t, f) {
+			old := before[index]
+			if cell.ID != old.ID || cell.Address != old.Address || !slices.Equal(cell.Stocks, old.Stocks) {
+				t.Fatalf("cell ID, address or stocks changed: %+v -> %+v", old, cell)
+			}
+		}
+	}
+	verifyCompleted(t, f.send("GET", taskURL(placement.ID), ""), placement.ID, 4)
+	operations := expect[items[domain.Operation]](t, f.send("GET", prefix+"/operations", ""), 200).Items
+	if len(operations) != 1 || operations[0].ID != journal[0].ID || operations[0].TaskID != placement.ID ||
+		operations[0].Quantity != 4 || operations[0].TargetAddress == nil || *operations[0].TargetAddress != cell.Address {
+		t.Fatalf("unexpected journal after reshape: %+v", operations)
 	}
 }
 
