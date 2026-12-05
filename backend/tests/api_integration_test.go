@@ -29,8 +29,8 @@ import (
 
 const (
 	prefix      = "/api/v1"
-	productCode = "4600000000001"
-	otherCode   = "4600000000002"
+	productCode = "2000000000015"
+	otherCode   = "2000000000022"
 )
 
 type fixture struct {
@@ -195,7 +195,8 @@ func TestWarehouseDemoFlow(t *testing.T) {
 
 	placement := create(t, f, `{"type":"placement","product_id":1,"target_cell_id":1,"planned_quantity":10}`)
 	pending := expect[items[domain.Task]](t, f.send("GET", prefix+"/tasks?status=pending", ""), 200).Items
-	if len(pending) != 1 || pending[0].ID != placement.ID || pending[0].TargetAddress == nil || *pending[0].TargetAddress != "A-1-1" {
+	if len(pending) != 1 || pending[0].ID != placement.ID || pending[0].ProductSKU != "SKU-0001" ||
+		pending[0].TargetAddress == nil || *pending[0].TargetAddress != "A-1-1" {
 		t.Fatalf("pending tasks = %+v", pending)
 	}
 	verifyStocks(t, f, 0, 0)
@@ -212,14 +213,15 @@ func TestWarehouseDemoFlow(t *testing.T) {
 	expectError(t, f.confirm(pick, `{"actual_quantity":3,"source_cell_id":2,"scanned_code":"`+otherCode+`"}`), 422, "PRODUCT_CODE_MISMATCH")
 	verifyStocks(t, f, 6, 4)
 	product := expect[domain.Product](t, f.send("POST", codeURL, `{"code":"`+productCode+`"}`), 200)
-	if product.ID != 1 || product.Name != "Подшипник 6204" {
+	if product.ID != 1 || product.Name != "Вода питьевая" || product.SKU != "SKU-0001" {
 		t.Fatalf("matched product = %+v", product)
 	}
 	goodPick := `{"actual_quantity":3,"source_cell_id":2,"scanned_code":"` + productCode + `"}`
 	verifyCompleted(t, f.confirm(pick, goodPick), pick.ID, 3)
 	verifyStocks(t, f, 6, 1)
 	cell := expect[domain.Cell](t, f.send("GET", prefix+"/cells/by-address/"+url.PathEscape(" а – 1 − 1 "), ""), 200)
-	if cell.Address != "A-1-1" || !cell.Occupied || len(cell.Stocks) != 1 || cell.Stocks[0].Quantity != 6 {
+	if cell.Address != "A-1-1" || !cell.Occupied || len(cell.Stocks) != 1 ||
+		cell.Stocks[0].Quantity != 6 || cell.Stocks[0].ProductSKU != "SKU-0001" {
 		t.Fatalf("voice lookup = %+v", cell)
 	}
 
@@ -236,7 +238,8 @@ func TestWarehouseDemoFlow(t *testing.T) {
 		t.Fatalf("journal = %+v", ops)
 	}
 	filtered := expect[items[domain.Operation]](t, f.send("GET", prefix+"/operations?type=picking&product_id=1", ""), 200).Items
-	if len(filtered) != 1 || filtered[0].TaskID != pick.ID || filtered[0].Quantity != 3 || filtered[0].CreatedAt.Location() != time.UTC {
+	if len(filtered) != 1 || filtered[0].TaskID != pick.ID || filtered[0].Quantity != 3 ||
+		filtered[0].ProductSKU != "SKU-0001" || filtered[0].CreatedAt.Location() != time.UTC {
 		t.Fatalf("filtered journal = %+v", filtered)
 	}
 }
@@ -245,11 +248,12 @@ func TestCatalogAndValidation(t *testing.T) {
 	f := setup(t)
 	expect[map[string]string](t, f.send("GET", "/health", ""), 200)
 	products := expect[items[domain.Product]](t, f.send("GET", prefix+"/products", ""), 200).Items
-	if len(products) != 12 {
+	if len(products) != 100 {
 		t.Fatalf("products = %d", len(products))
 	}
-	search := expect[items[domain.Product]](t, f.send("GET", prefix+"/products?search="+url.QueryEscape("ПоДШиПНИК"), ""), 200).Items
-	if len(search) != 1 || search[0].ID != 1 || search[0].CreatedAt.Location() != time.UTC {
+	search := expect[items[domain.Product]](t, f.send("GET", prefix+"/products?search="+url.QueryEscape("ВоДа ПиТьЕвАя"), ""), 200).Items
+	if len(search) != 3 || search[0].ID != 1 || search[1].ID != 41 || search[2].ID != 81 ||
+		search[0].CreatedAt.Location() != time.UTC {
 		t.Fatalf("Russian search = %+v", search)
 	}
 	product := expect[domain.Product](t, f.send("GET", prefix+"/products/1", ""), 200)
@@ -260,13 +264,9 @@ func TestCatalogAndValidation(t *testing.T) {
 	if encodedID != product {
 		t.Fatalf("product with encoded ID = %+v, want %+v", encodedID, product)
 	}
-	leadingZero := expect[domain.Product](t, f.send("GET", prefix+"/products/code/0000000000123", ""), 200)
-	if leadingZero.Code != "0000000000123" || leadingZero.ID != 12 {
-		t.Fatalf("leading-zero code = %+v", leadingZero)
-	}
 	allCells := verifyDemoMap(t, f)
-	if allCells[0].Occupied || !allCells[2].Occupied || len(allCells[2].Stocks) != 2 {
-		t.Fatalf("unexpected warehouse map: %+v", allCells)
+	if allCells[0].Occupied || allCells[1].Occupied || !allCells[2].Occupied || len(allCells[2].Stocks) != 2 {
+		t.Fatalf("unexpected initial stocks in the first three cells: %+v", allCells[:3])
 	}
 	empty := expect[domain.Cell](t, f.send("GET", prefix+"/cells/1", ""), 200)
 	if empty.Occupied || empty.Stocks == nil || len(empty.Stocks) != 0 {
@@ -305,9 +305,9 @@ func TestCatalogAndValidation(t *testing.T) {
 	expectError(t, f.confirm(pick, `{"actual_quantity":3,"source_cell_id":2,"scanned_code":"unknown"}`), 404, "UNKNOWN_PRODUCT_CODE")
 	expectError(t, f.confirm(pick, `{"actual_quantity":3,"source_cell_id":1,"scanned_code":"`+productCode+`"}`), 422, "CELL_MISMATCH")
 	for _, body := range []string{
-		`{"actual_quantity":0,"source_cell_id":2,"scanned_code":"4600000000001"}`,
-		`{"actual_quantity":-1,"source_cell_id":2,"scanned_code":"4600000000001"}`,
-		`{"actual_quantity":4,"source_cell_id":2,"scanned_code":"4600000000001"}`,
+		`{"actual_quantity":0,"source_cell_id":2,"scanned_code":"` + productCode + `"}`,
+		`{"actual_quantity":-1,"source_cell_id":2,"scanned_code":"` + productCode + `"}`,
+		`{"actual_quantity":4,"source_cell_id":2,"scanned_code":"` + productCode + `"}`,
 		`{"actual_quantity":3,"source_cell_id":2}`,
 	} {
 		expectError(t, f.confirm(pick, body), 400, "VALIDATION_ERROR")
@@ -322,7 +322,7 @@ func verifyDemoMap(t *testing.T, f fixture) []domain.Cell {
 	t.Helper()
 	cells := expect[items[domain.Cell]](t, f.send("GET", prefix+"/cells", ""), 200).Items
 	if len(cells) != 40 {
-		t.Fatalf("got %d demo cells, want 40", len(cells))
+		t.Fatalf("warehouse map has %d cells, want 40", len(cells))
 	}
 	for index, zone := range []string{"A", "B"} {
 		for column := 1; column <= 20; column++ {
@@ -340,28 +340,44 @@ func TestUpgradeLegacyDemoLayout(t *testing.T) {
 	f := setup(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	// Restore the old map in this test schema, preserving the original cell IDs.
+	legacy, err := os.ReadFile("../seeds/legacy_demo_layout.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.db.Exec(ctx, "TRUNCATE operations, stocks, tasks, products, cells RESTART IDENTITY"); err != nil {
+		t.Fatal(err)
+	}
+	// Recreate the 24-cell predecessor with the IDs and catalog used before the upgrade.
 	if _, err := f.db.Exec(ctx, `
-		DELETE FROM cells WHERE id > 24;
-		UPDATE cells SET "row" = (id - 1) % 12 / 4 + 1, "column" = (id - 1) % 4 + 1,
-			address = format('%s-%s-%s', zone, (id - 1) % 12 / 4 + 1, (id - 1) % 4 + 1);
-		ALTER TABLE cells ALTER COLUMN id RESTART WITH 25;
-	`); err != nil {
+		WITH old_products AS (
+			INSERT INTO products(id, name, sku, code)
+			SELECT id, name, sku, code FROM jsonb_to_recordset($1::jsonb -> 'products')
+				AS product(id bigint, name text, sku text, code text)
+		), old_cells AS (
+			SELECT id, CASE WHEN id <= 12 THEN 'A' ELSE 'B' END AS zone,
+				(id - 1) % 12 / 4 + 1 AS "row", (id - 1) % 4 + 1 AS "column"
+			FROM generate_series(1, 24) AS id
+		)
+		INSERT INTO cells(id, address, zone, "row", "column", capacity)
+		SELECT id, format('%s-%s-%s', zone, "row", "column"), zone, "row", "column", 100 FROM old_cells
+	`, legacy); err != nil {
 		t.Fatal(err)
 	}
 	placement := create(t, f, `{"type":"placement","product_id":1,"target_cell_id":18,"planned_quantity":4}`)
 	verifyCompleted(t, f.confirm(placement, `{"actual_quantity":4,"target_cell_id":18}`), placement.ID, 4)
 	oldCell := expect[domain.Cell](t, f.send("GET", prefix+"/cells/by-address/B-2-2", ""), 200)
 
-	// An imported warehouse can have the same cell layout with a different catalogue.
+	// A custom catalog on the same legacy grid must remain intact.
 	if _, err := f.db.Exec(ctx, "UPDATE products SET sku = 'CUSTOM' WHERE id = 1"); err != nil {
 		t.Fatal(err)
 	}
 	if loaded, err := seeds.Load(ctx, f.db, nil, false); err != nil || loaded {
 		t.Fatalf("custom catalogue: loaded=%v, error=%v", loaded, err)
 	}
-	if oldMap := expect[items[domain.Cell]](t, f.send("GET", prefix+"/cells", ""), 200).Items; len(oldMap) != 24 {
-		t.Fatalf("custom warehouse got %d cells, want 24", len(oldMap))
+	oldMap := expect[items[domain.Cell]](t, f.send("GET", prefix+"/cells", ""), 200).Items
+	custom := expect[domain.Product](t, f.send("GET", prefix+"/products/1", ""), 200)
+	if len(oldMap) != 24 || custom.SKU != "CUSTOM" {
+		t.Fatalf("custom warehouse has %d cells and product %+v", len(oldMap), custom)
 	}
 	if _, err := f.db.Exec(ctx, "UPDATE products SET sku = 'BR-6204' WHERE id = 1"); err != nil {
 		t.Fatal(err)
@@ -376,6 +392,10 @@ func TestUpgradeLegacyDemoLayout(t *testing.T) {
 	cell := expect[domain.Cell](t, f.send("GET", prefix+"/cells/by-address/B-1-6", ""), 200)
 	if cell.ID != oldCell.ID || !slices.Equal(cell.Stocks, oldCell.Stocks) {
 		t.Fatalf("upgraded cell = %+v, want ID and stocks from %+v", cell, oldCell)
+	}
+	products := expect[items[domain.Product]](t, f.send("GET", prefix+"/products", ""), 200).Items
+	if len(products) != 12 || products[0].SKU != "BR-6204" || products[0].Code != "4600000000001" {
+		t.Fatalf("unexpected catalog after upgrade: %+v", products)
 	}
 	expectError(t, f.send("GET", prefix+"/cells/by-address/B-2-2", ""), 404, "CELL_NOT_FOUND")
 	verifyCompleted(t, f.send("GET", taskURL(placement.ID), ""), placement.ID, 4)
@@ -455,13 +475,24 @@ func TestRollbackAndDemoReset(t *testing.T) {
 		t.Fatal("expected invalid import to fail")
 	}
 	verifyStocks(t, f, 10, 0)
-	const importedDataset = `{"products":[{"id":1,"name":"Товар","sku":"TEST","code":"0001/a%"}],"cells":[{"id":1,"address":"а – 1 – 1","zone":"а","row":1,"column":1}],"stocks":[{"cell_id":1,"product_id":1,"quantity":2}]}`
+	const importedDataset = `{
+		"products":[
+			{"id":1,"name":"Товар","sku":"TEST","code":"0001/a%"},
+			{"id":2,"name":"Товар с нулями в коде","sku":"TEST-ZERO","code":"0000000000123"}
+		],
+		"cells":[{"id":1,"address":"а – 1 – 1","zone":"а","row":1,"column":1}],
+		"stocks":[{"cell_id":1,"product_id":1,"quantity":2}]
+	}`
 	if loaded, err := seeds.Load(ctx, f.db, strings.NewReader(importedDataset), true); err != nil || !loaded {
 		t.Fatalf("custom import: loaded=%v error=%v", loaded, err)
 	}
 	imported := expect[domain.Product](t, f.send("GET", prefix+"/products/code/"+url.PathEscape("0001/a%"), ""), 200)
 	if imported.Code != "0001/a%" {
 		t.Fatalf("imported code = %q", imported.Code)
+	}
+	leadingZero := expect[domain.Product](t, f.send("GET", prefix+"/products/code/0000000000123", ""), 200)
+	if leadingZero.Code != "0000000000123" || leadingZero.ID != 2 {
+		t.Fatalf("leading-zero code = %+v", leadingZero)
 	}
 	verifyStocks(t, f, 2, 0)
 	if loaded, err := seeds.Load(ctx, f.db, nil, true); err != nil || !loaded {

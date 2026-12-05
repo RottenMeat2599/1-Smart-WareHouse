@@ -2,10 +2,16 @@ package seeds
 
 import (
 	"context"
+	_ "embed"
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
 )
+
+// Existing demo warehouses use the original product and cell IDs.
+//
+//go:embed legacy_demo_layout.json
+var legacyDemoLayout []byte
 
 // Match the old demo layout and catalogue so loading the demo does not change a custom warehouse.
 func upgradeDemoLayout(ctx context.Context, tx pgx.Tx) (bool, error) {
@@ -21,7 +27,7 @@ func upgradeDemoLayout(ctx context.Context, tx pgx.Tx) (bool, error) {
 		) FROM cells)
 		AND (SELECT jsonb_agg(jsonb_build_object('id', id, 'name', name, 'sku', sku, 'code', code) ORDER BY id)
 			IS NOT DISTINCT FROM ($1::jsonb -> 'products') FROM products)
-	`, demo).Scan(&legacy)
+	`, legacyDemoLayout).Scan(&legacy)
 	if err != nil {
 		return false, fmt.Errorf("identify legacy demo layout: %w", err)
 	}
@@ -43,7 +49,7 @@ func upgradeDemoLayout(ctx context.Context, tx pgx.Tx) (bool, error) {
 		)
 		INSERT INTO cells(id, address, zone, "row", "column", capacity)
 		SELECT id, address, zone, "row", "column", capacity FROM layout WHERE id > 24
-	`, demo)
+	`, legacyDemoLayout)
 	if err != nil {
 		return false, fmt.Errorf("update legacy demo layout: %w", err)
 	}

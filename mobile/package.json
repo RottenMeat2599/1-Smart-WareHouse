@@ -6,7 +6,8 @@
   "scripts": {
     "start": "expo start",
     "android": "expo run:android",
-    "web": "expo start --web"
+    "web": "expo start --web",
+    "test": "node --test"
   },
   "dependencies": {
     "@expo/metro-runtime": "~58.0.18",

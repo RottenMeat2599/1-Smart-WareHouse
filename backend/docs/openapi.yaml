@@ -382,7 +382,7 @@ paths:
             examples:
               scan:
                 value:
-                  code: '4600000000001'
+                  code: '2000000000015'
       responses:
         '200':
           description: Успех
@@ -447,7 +447,7 @@ paths:
                 value:
                   actual_quantity: 3
                   source_cell_id: 2
-                  scanned_code: '4600000000001'
+                  scanned_code: '2000000000015'
       responses:
         '200':
           description: Успех
@@ -550,7 +550,7 @@ components:
     ProductCode:
       type: string
       minLength: 1
-      example: '4600000000001'
+      example: '2000000000015'
       description: Строка. Ведущие нули сохраняются. Регистр и символы должны совпадать.
     TaskType:
       type: string
@@ -622,6 +622,7 @@ components:
       required:
       - product_id
       - product_name
+      - product_sku
       - quantity
       properties:
         product_id:
@@ -629,6 +630,10 @@ components:
         product_name:
           type: string
           minLength: 1
+        product_sku:
+          type: string
+          minLength: 1
+          example: SKU-0001
         quantity:
           type: integer
           format: int64
@@ -683,6 +688,7 @@ components:
       - type
       - product_id
       - product_name
+      - product_sku
       - source_cell_id
       - target_cell_id
       - source_address
@@ -702,6 +708,10 @@ components:
         product_name:
           type: string
           minLength: 1
+        product_sku:
+          type: string
+          minLength: 1
+          example: SKU-0001
         source_cell_id:
           type: integer
           format: int64
@@ -751,6 +761,7 @@ components:
       - type
       - product_id
       - product_name
+      - product_sku
       - source_cell_id
       - target_cell_id
       - source_address
@@ -769,6 +780,10 @@ components:
         product_name:
           type: string
           minLength: 1
+        product_sku:
+          type: string
+          minLength: 1
+          example: SKU-0001
         source_cell_id:
           type: integer
           format: int64

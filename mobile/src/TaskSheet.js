@@ -2,7 +2,7 @@ import React, { useRef, useState } from 'react';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { api } from './useWarehouse';
-import { confirmationPayload, quantityValue, taskNames } from './model.mjs';
+import { confirmationPayload, productLabel, quantityValue, taskNames } from './model.mjs';
 import { Button, color, Message, Route, Sheet, Tag, ui } from './ui';
 
 export default function TaskSheet({ task, close, onComplete, onError }) {
@@ -17,7 +17,15 @@ export default function TaskSheet({ task, close, onComplete, onError }) {
   const locked = useRef(false);
   const isPicking = task.type === 'picking';
   const amount = quantityValue(quantity, task.planned_quantity);
-  const canConfirm = addressesChecked && amount && (!isPicking || verified?.code === code.trim());
+  const canConfirm = !scanning && addressesChecked && amount && (!isPicking || verified?.code === code.trim());
+
+  function toggleScanner() {
+    if (!scanning) {
+      setVerified(null);
+      setError('');
+    }
+    setScanning(!scanning);
+  }
 
   async function verify(value) {
     if (locked.current || !value) return;
@@ -81,7 +89,7 @@ export default function TaskSheet({ task, close, onComplete, onError }) {
             {task.status === 'pending' ? 'Ожидает' : 'Выполнено'}
           </Tag>
         </View>
-        <Text style={ui.strong}>{task.product_name}</Text>
+        <Text style={ui.strong}>{productLabel(task)}</Text>
         <Route from={task.source_address} to={task.target_address} />
         <Text style={ui.muted}>По плану {task.planned_quantity} шт.</Text>
       </View>
@@ -96,7 +104,7 @@ export default function TaskSheet({ task, close, onComplete, onError }) {
                 label={scanning ? 'Закрыть камеру' : 'Сканировать код'}
                 variant="secondary"
                 disabled={!!busy || checkStatus}
-                onPress={() => setScanning(previous => !previous)}
+                onPress={toggleScanner}
               />
               {scanning && <Scanner onScan={verify} />}
               <View style={ui.row}>
@@ -106,7 +114,7 @@ export default function TaskSheet({ task, close, onComplete, onError }) {
                   placeholderTextColor={color.muted}
                   autoCapitalize="none"
                   autoCorrect={false}
-                  editable={!busy && !checkStatus}
+                  editable={!scanning && !busy && !checkStatus}
                   style={[ui.input, ui.flex]}
                   value={code}
                   onChangeText={value => {
@@ -114,9 +122,9 @@ export default function TaskSheet({ task, close, onComplete, onError }) {
                     setVerified(null);
                     setError('');
                   }}
-                  onSubmitEditing={() => verify(code.trim())}
+                  onSubmitEditing={() => { if (!scanning && !checkStatus) verify(code.trim()); }}
                 />
-                <Button label="Проверить" variant="secondary" disabled={!code.trim() || !!busy || checkStatus} busy={busy === 'code'} onPress={() => verify(code.trim())} />
+                <Button label="Проверить" variant="secondary" disabled={scanning || !code.trim() || !!busy || checkStatus} busy={busy === 'code'} onPress={() => verify(code.trim())} />
               </View>
               {verified && <Message>Код подтверждён · {verified.name}</Message>}
             </View>

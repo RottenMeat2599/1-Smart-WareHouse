@@ -2,7 +2,7 @@ import React, { useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StatusBar, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { api, isDemo, useWarehouse } from './useWarehouse';
-import { movementPayload, quantityValue, taskNames } from './model.mjs';
+import { movementPayload, productLabel, quantityValue, taskNames } from './model.mjs';
 import { Button, color, Message, Route, Sheet, Tag, ui } from './ui';
 import TaskSheet from './TaskSheet';
 import VoiceSheet from './VoiceSheet';
@@ -56,7 +56,7 @@ function WarehouseApp() {
   function chooseDestination(cell, stock) {
     setDraft({
       sourceId: cell.id, sourceZone: cell.zone, sourceAddress: cell.address,
-      productId: stock.product_id, productName: stock.product_name,
+      productId: stock.product_id, productName: productLabel(stock),
     });
     setSheet(null);
   }
@@ -165,7 +165,7 @@ function WarehouseApp() {
         <Sheet title={`Задание №${sheet.task.id} создано`} onClose={close}>
           <View style={ui.panel}>
             <Tag tone="amber">Ожидает подтверждения</Tag>
-            <Text style={ui.strong}>{sheet.task.product_name}</Text>
+            <Text style={ui.strong}>{productLabel(sheet.task)}</Text>
             <Route from={sheet.task.source_address} to={sheet.task.target_address} />
             <Text style={ui.body}>{sheet.task.planned_quantity} шт.</Text>
           </View>
@@ -192,7 +192,7 @@ function CellSheet({ cell, close, chooseDestination }) {
       {cell.stocks.length > 0 ? cell.stocks.map(stock => (
         <View key={stock.product_id} style={ui.panel}>
           <View style={ui.between}>
-            <Text style={[ui.strong, ui.flex]}>{stock.product_name}</Text>
+            <Text style={[ui.strong, ui.flex]}>{productLabel(stock)}</Text>
             <Text style={ui.strong}>{stock.quantity} шт.</Text>
           </View>
           <Button label="Переместить" variant="secondary" onPress={() => chooseDestination(cell, stock)} />
@@ -266,7 +266,7 @@ function Tasks({ tasks, onOpen }) {
         <Pressable
           key={task.id}
           accessibilityRole="button"
-          accessibilityLabel={`Задание №${task.id} · ${taskNames[task.type]} · ${task.product_name}`}
+          accessibilityLabel={`Задание №${task.id} · ${taskNames[task.type]} · ${productLabel(task)}`}
           style={({ pressed }) => [ui.panel, pressed && styles.pressed]}
           onPress={() => onOpen(task)}
         >
@@ -276,7 +276,7 @@ function Tasks({ tasks, onOpen }) {
           </View>
           <Text style={ui.section}>{taskNames[task.type]}</Text>
           <View style={ui.between}>
-            <Text style={[ui.body, ui.flex]}>{task.product_name}</Text>
+            <Text style={[ui.body, ui.flex]}>{productLabel(task)}</Text>
             <Text style={ui.strong}>{task.planned_quantity} шт.</Text>
           </View>
           <Route from={task.source_address} to={task.target_address} />
@@ -297,7 +297,7 @@ function Operations({ operations }) {
             <Text style={ui.muted}>{dateFormat.format(new Date(operation.created_at))}</Text>
           </View>
           <View style={ui.between}>
-            <Text style={[ui.body, ui.flex]}>{operation.product_name}</Text>
+            <Text style={[ui.body, ui.flex]}>{productLabel(operation)}</Text>
             <Text style={ui.strong}>{operation.quantity} шт.</Text>
           </View>
           <Route from={operation.source_address} to={operation.target_address} />

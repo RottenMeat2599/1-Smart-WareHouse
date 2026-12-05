@@ -38,8 +38,8 @@ export default function WarehouseMap({ items, draft, onCell, onCancel, onVoice }
       )}
       <View style={ui.row}>
         <TextInput
-          accessibilityLabel="Поиск по адресу или названию товара"
-          placeholder="Адрес или товар"
+          accessibilityLabel="Поиск по адресу, названию или артикулу товара"
+          placeholder="Адрес, товар или артикул"
           placeholderTextColor={color.muted}
           style={[ui.input, ui.flex]}
           value={search}

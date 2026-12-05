@@ -30,11 +30,11 @@ class WarehouseMap(QWidget):
         self.stats = label("", "muted")
         header.addWidget(self.stats)
         outer.addLayout(header)
-        self.search = QLineEdit(placeholderText="Найти товар по части названия…")
+        self.search = QLineEdit(placeholderText="Название или артикул товара…")
         self.search.setAccessibleName("Поиск товара")
         self.search.setClearButtonEnabled(True)
         outer.addWidget(self.search)
-        self.results = table(["Товар", "Адрес", "Остаток"], 0)
+        self.results = table(["Товар", "Артикул", "Адрес", "Остаток"], 0)
         self.results.setMaximumHeight(135)
         self.results.hide()
         outer.addWidget(self.results)
@@ -114,12 +114,12 @@ class WarehouseMap(QWidget):
         matches = []
         if term:
             for p in self.products:
-                if term in p["name"].casefold():
+                if term in p["name"].casefold() or term in p["sku"].casefold():
                     for cid, addr, qty in locations[p["id"]] or [(None, "Нет остатка", 0)]:
-                        matches.append((p["id"], cid, p["name"], addr, qty))
+                        matches.append((p["id"], cid, p["name"], p["sku"], addr, qty))
         if self.matches != matches:
             self.matches = matches
-            rows(self.results, [(m[2], m[3], f"{m[4]} ед.") for m in matches])
+            rows(self.results, [(name, sku, addr, f"{qty} ед.") for _, _, name, sku, addr, qty in matches])
         self.results.setVisible(bool(matches))
         self.hint.setVisible(bool(term))
         self.hint.setText("Выберите строку, чтобы открыть ячейку или разместить товар без остатка."
